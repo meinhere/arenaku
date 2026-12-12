@@ -1,0 +1,40 @@
+name: Sweep hold kedaluwarsa
+
+# Render free tidak punya scheduler persisten, jadi sweep hold dipicu dari
+# GitHub Actions tiap 5 menit. Catatan jujur:
+# - Cron GitHub Actions bisa terlambat beberapa menit saat beban tinggi.
+# - Workflow terjadwal dinonaktifkan otomatis bila repo 60 hari tanpa
+#   aktivitas; buka tab Actions dan aktifkan lagi bila berhenti.
+# Keterlambatan tidak fatal: backend juga menyapu hold kedaluwarsa secara
+# oportunistik setiap jadwal publik diminta (ScheduleService), sehingga
+# slot yang kedaluwarsa tidak pernah tampil sebagai terisi.
+#
+# Secrets yang wajib diisi (Settings -> Secrets and variables -> Actions):
+# - SCHEDULER_SECRET : sama persis dengan env SCHEDULER_SECRET di Render
+# - ARENAKU_API_URL  : mis. https://arenaku-api.onrender.com
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Panggil endpoint sweep
+        env:
+          SCHEDULER_SECRET: ${{ secrets.SCHEDULER_SECRET }}
+          ARENAKU_API_URL: ${{ secrets.ARENAKU_API_URL }}
+        run: |
+          if [ -z "$SCHEDULER_SECRET" ] || [ -z "$ARENAKU_API_URL" ]; then
+            echo "Secrets SCHEDULER_SECRET / ARENAKU_API_URL belum diisi." >&2
+            exit 1
+          fi
+          # --retry menahan cold start Render free (bangun ~1 menit).
+          curl -fsS --max-time 120 --retry 3 --retry-delay 20 --retry-all-errors \
+            -X POST "$ARENAKU_API_URL/api/internal/sweep-expired" \
+            -H "X-Scheduler-Secret: $SCHEDULER_SECRET" \
+            -H "Accept: application/json"
+          echo
