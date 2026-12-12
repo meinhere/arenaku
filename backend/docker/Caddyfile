@@ -1,5 +1,6 @@
-# FrankenPHP/Caddy untuk ArenaKu di Render.
-# Render mengakhiri TLS di load balancer-nya, jadi Caddy cukup HTTP di $PORT.
+# FrankenPHP/Caddy untuk ArenaKu (Render & Hugging Face Spaces).
+# Kedua platform mengakhiri TLS di proxy-nya, jadi Caddy cukup HTTP di $PORT
+# (Render menyuntikkan PORT; HF Spaces memakai 7860 dari Dockerfile.hf).
 {
 	frankenphp {
 		# Mode klasik (bukan worker): aman untuk semua pola Laravel,

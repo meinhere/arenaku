@@ -192,15 +192,23 @@ Internal (scheduler eksternal):
 - `POST /api/internal/sweep-expired` — lepas hold kedaluwarsa; wajib header
   `X-Scheduler-Secret` yang cocok dengan env `SCHEDULER_SECRET`
 
-## Deploy demo gratis (Render + Neon + Vercel)
+## Deploy demo gratis (Hugging Face Spaces + Neon + Vercel)
 
-Untuk demo dan uji coba manual tanpa kartu kredit: backend Laravel berjalan
-sebagai container Docker (FrankenPHP) di Render, database PostgreSQL di Neon,
-frontend di Vercel dengan rewrite `/api/*` ke Render agar cookie login admin
-tetap satu domain, dan sweep hold dipicu GitHub Actions tiap 5 menit.
-Panduan langkah demi langkah: [docs/DEPLOY-RENDER.md](docs/DEPLOY-RENDER.md).
-Kit-nya: `render.yaml`, `backend/Dockerfile`, `frontend/vercel.json`,
+Jalur gratis aktif — **tanpa kartu kredit**: backend Laravel berjalan
+sebagai container Docker (FrankenPHP, port 7860, user non-root) di
+Hugging Face Spaces, database PostgreSQL di Neon, frontend di Vercel
+dengan rewrite `/api/*` ke Space agar cookie login admin tetap satu
+domain, dan sweep hold dipicu GitHub Actions tiap 5 menit (sekaligus
+menjaga Space tetap bangun). Panduan langkah demi langkah:
+[docs/DEPLOY-HF.md](docs/DEPLOY-HF.md). Kit-nya: `hf-space/`
+(Dockerfile Space, README front-matter, `push-to-space.sh`),
+`backend/Dockerfile.hf`, `frontend/vercel.json`,
 `.github/workflows/sweep.yml`.
+
+Alternatif bila kartu kredit tersedia: Render + Neon + Vercel —
+panduan di [docs/DEPLOY-RENDER.md](docs/DEPLOY-RENDER.md), kit-nya
+`render.yaml` + `backend/Dockerfile` (destination rewrite di
+`frontend/vercel.json` diarahkan kembali ke `arenaku-api.onrender.com`).
 
 ## Produksi (ringkas)
 

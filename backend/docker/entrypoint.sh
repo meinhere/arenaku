@@ -1,17 +1,22 @@
 #!/bin/sh
-# Entrypoint ArenaKu (Render): migrasi, seed demo opsional, cache, lalu serve.
+# Entrypoint ArenaKu (Render & Hugging Face Spaces): migrasi, seed demo
+# opsional, cache, lalu serve.
 set -e
 cd /app
 
-# Render free filesystem ephemeral: pastikan folder runtime ada & bisa ditulis.
+# Filesystem hosting ephemeral: pastikan folder runtime ada & bisa ditulis.
+# chown hanya bila berjalan sebagai root (Render); di HF Spaces proses
+# berjalan sebagai uid 1000 dan folder sudah dimiliki user itu sejak build.
 mkdir -p storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs bootstrap/cache
-chown -R www-data:www-data storage bootstrap/cache 2>/dev/null || true
+if [ "$(id -u)" = "0" ]; then
+  chown -R www-data:www-data storage bootstrap/cache 2>/dev/null || true
+fi
 
 echo "Menjalankan migrasi..."
 php artisan migrate --force
 
 # Seed demo sekali jalan: hanya mengisi bila database masih kosong.
-# Setelah demo terpasang, set SEED_DEMO=false di dashboard Render.
+# Setelah demo terpasang, set SEED_DEMO=false di pengaturan hosting.
 if [ "$SEED_DEMO" = "true" ]; then
   echo "SEED_DEMO=true: memasang data demo bila database kosong..."
   php artisan arenaku:seed-demo-if-empty

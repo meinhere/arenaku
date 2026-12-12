@@ -1,1 +1,1 @@
-{"$schema":"https://openapi.vercel.sh/vercel.json","rewrites":[{"destination":"https://arenaku-api.onrender.com/api/:path*","source":"/api/:path*"},{"destination":"/index.html","source":"/(.*)"}]}
+{"$schema":"https://openapi.vercel.sh/vercel.json","rewrites":[{"destination":"https://GANTI-USERNAME-arenaku.hf.space/api/:path*","source":"/api/:path*"},{"destination":"/index.html","source":"/(.*)"}]}

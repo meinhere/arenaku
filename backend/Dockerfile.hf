@@ -1,0 +1,53 @@
+# ArenaKu backend — image untuk Hugging Face Spaces (Docker SDK, gratis tanpa kartu).
+#
+# Perbedaan dari Dockerfile (Render):
+# - Mendengarkan port 7860 (app_port wajib HF Spaces).
+# - Berjalan sebagai user non-root uid 1000 (syarat HF Spaces): folder
+#   storage/ dan bootstrap/cache dimiliki user tersebut sejak build.
+# - Filesystem ephemeral: data persisten di Neon PostgreSQL
+#   (cache/session/queue store = database, lihat docs/DEPLOY-HF.md).
+#
+# Build context: folder backend/. Untuk repo Space, gunakan
+# hf-space/Dockerfile (context = root repo Space).
+
+# ---------- Tahap 1: dependensi Composer ----------
+FROM composer:2 AS vendor
+WORKDIR /app
+COPY composer.json composer.lock ./
+RUN composer install --no-dev --no-interaction --no-progress \
+      --optimize-autoloader --no-scripts --ignore-platform-req=ext-gd
+
+# ---------- Tahap 2: runtime ----------
+FROM dunglas/frankenphp:php8.3
+
+# Ekstensi yang dibutuhkan Laravel + PostgreSQL (Neon) + SQLite (cadangan lokal).
+RUN install-php-extensions pdo_pgsql pdo_sqlite bcmath intl zip gd opcache
+
+# Batas memori per request PHP + opcache (sama dengan kit Render).
+COPY docker/php.ini /usr/local/etc/php/conf.d/arenaku.ini
+
+WORKDIR /app
+COPY . .
+COPY --from=vendor /app/vendor ./vendor
+
+# User non-root uid 1000 sesuai syarat HF Spaces. Caddy/FrankenPHP menulis
+# data runtime ke HOME (XDG), jadi HOME diarahkan ke folder milik user ini.
+RUN useradd --uid 1000 --create-home --home-dir /home/arenaku --shell /bin/bash arenaku \
+ && php artisan package:discover --ansi \
+ && mkdir -p storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs bootstrap/cache \
+ && chown -R arenaku:arenaku storage bootstrap/cache /home/arenaku \
+ && chmod -R ug+rwX storage bootstrap/cache \
+ && chmod -R a+rX /app
+
+COPY docker/Caddyfile /etc/frankenphp/Caddyfile
+COPY docker/entrypoint.sh /usr/local/bin/arenaku-entrypoint
+RUN chmod +x /usr/local/bin/arenaku-entrypoint
+
+ENV HOME=/home/arenaku \
+    XDG_DATA_HOME=/home/arenaku/.local/share \
+    XDG_CONFIG_HOME=/home/arenaku/.config \
+    PORT=7860
+EXPOSE 7860
+
+USER arenaku
+ENTRYPOINT ["arenaku-entrypoint"]
