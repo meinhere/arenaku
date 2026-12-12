@@ -266,4 +266,18 @@ class SecurityTest extends TestCase
 
         unset($_ENV['ADMIN_PASSWORD'], $_SERVER['ADMIN_PASSWORD']);
     }
+
+    public function test_login_email_tidak_terdaftar_pesan_sama_dengan_password_salah(): void
+    {
+        // Pesan generik yang sama + bcrypt dummy di controller mencegah
+        // enumerasi email admin terdaftar (isi pesan maupun waktu respons).
+        $emailSalah = $this->postJson('/api/admin/login', [
+            'email' => 'tidak-terdaftar@arenaku.test', 'password' => 'apapun',
+        ])->assertStatus(401);
+        $passwordSalah = $this->postJson('/api/admin/login', [
+            'email' => 'admin@arenaku.test', 'password' => 'salah',
+        ])->assertStatus(401);
+
+        $this->assertSame($emailSalah->json('message'), $passwordSalah->json('message'));
+    }
 }
