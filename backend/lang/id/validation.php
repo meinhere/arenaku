@@ -65,6 +65,8 @@ return [
     ],
     'numeric' => ':attribute harus berupa angka.',
     'required' => ':attribute wajib diisi.',
+    '(and :count more error)' => '(dan :count kesalahan lagi)',
+    '(and :count more errors)' => '(dan :count kesalahan lagi)',
     'string' => ':attribute harus berupa teks.',
 
     /*
