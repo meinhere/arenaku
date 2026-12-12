@@ -9,6 +9,26 @@ pengaturan venue), dan laporan (pendapatan, okupansi, jam terlaris, tunggakan).
 Brand "ArenaKu" adalah brand dummy. Untuk klien nyata, ganti nama venue, nomor WhatsApp
 admin, persen DP, dan durasi hold lewat pengaturan — tanpa mengubah kode.
 
+## Demo
+
+**Video demo** (31 detik, alur booking asli dari jadwal sampai kode booking terbit):
+[docs/demo-arenaku.mp4](docs/demo-arenaku.mp4) ·
+versi cepat 21 detik untuk DM: [docs/demo-arenaku-cepat.mp4](docs/demo-arenaku-cepat.mp4)
+
+![Halaman utama ArenaKu](docs/screenshots/01-hero.png)
+
+| Jadwal 7 hari & status slot | Pilih 1–4 jam berurutan, DP terhitung otomatis |
+| --- | --- |
+| ![Jadwal](docs/screenshots/02-jadwal.png) | ![Pilih slot](docs/screenshots/03-pilih-slot.png) |
+
+| Booking tercatat: kode unik + tombol WhatsApp admin | Login admin |
+| --- | --- |
+| ![Booking sukses](docs/screenshots/04-booking-sukses.png) | ![Login admin](docs/screenshots/05-login-admin.png) |
+
+Tampilan ponsel:
+
+![Mobile](docs/screenshots/06-mobile.png)
+
 ## Stack
 
 - **Backend:** Laravel (API) + Sanctum, timezone `Asia/Jakarta`, locale `id`
