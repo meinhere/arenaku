@@ -27,7 +27,9 @@ versi cepat 21 detik untuk DM: [docs/demo-arenaku-cepat.mp4](docs/demo-arenaku-c
 
 Tampilan ponsel:
 
-![Mobile](docs/screenshots/06-mobile.png)
+| Beranda | Jadwal & slot |
+| --- | --- |
+| ![Mobile beranda](docs/screenshots/06-mobile.png) | ![Mobile jadwal](docs/screenshots/07-mobile-jadwal.png) |
 
 ## Stack
 

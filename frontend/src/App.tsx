@@ -706,27 +706,29 @@ export default function App() {
       {/* ---------- TOPBAR ---------- */}
       <header className="sticky top-0 z-40 border-b-2 border-ink bg-ink text-paper">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4">
-          <button onClick={() => setTab('public')} className="flex items-center gap-2.5 text-left" aria-label="Ke halaman jadwal">
-            <span className="flex h-8 w-8 items-center justify-center rounded-sm bg-lime font-display text-lg font-black text-ink" aria-hidden="true">A</span>
-            <span className="font-display text-lg leading-none font-black tracking-wide uppercase">
+          <button onClick={() => setTab('public')} className="flex min-w-0 items-center gap-2.5 text-left" aria-label="Ke halaman jadwal">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-sm bg-lime font-display text-lg font-black text-ink" aria-hidden="true">A</span>
+            <span className="truncate font-display text-sm leading-none font-black tracking-wide uppercase min-[420px]:text-base sm:text-lg">
               {venueName}
-              <span className="mt-0.5 block font-mono text-[9px] font-bold tracking-[0.22em] text-lime">Booking Lapangan Futsal</span>
+              <span className="mt-0.5 hidden font-mono text-[9px] font-bold tracking-[0.22em] text-lime min-[420px]:block">Booking Lapangan Futsal</span>
             </span>
           </button>
-          <nav className="inline-flex overflow-hidden rounded-md border border-paper/35" aria-label="Navigasi utama">
+          <nav className="inline-flex shrink-0 overflow-hidden rounded-md border border-paper/35" aria-label="Navigasi utama">
             <button
               onClick={() => setTab('public')}
               aria-pressed={tab === 'public'}
-              className={`flex items-center gap-1.5 px-3.5 py-2 font-display text-sm font-bold tracking-wide uppercase transition-colors ${tab === 'public' ? 'bg-lime text-ink' : 'text-paper/80 hover:text-paper'}`}
+              aria-label="Jadwal dan booking"
+              className={`flex items-center gap-1.5 px-2.5 py-2 font-display text-xs font-bold tracking-wide uppercase transition-colors sm:px-3.5 sm:text-sm ${tab === 'public' ? 'bg-lime text-ink' : 'text-paper/80 hover:text-paper'}`}
             >
-              <CalendarDays size={15} /> <span className="hidden sm:inline">Jadwal & Booking</span><span className="sm:hidden">Jadwal</span>
+              <CalendarDays size={15} /> <span className="hidden sm:inline">Jadwal & Booking</span><span className="hidden min-[420px]:inline sm:hidden">Jadwal</span>
             </button>
             <button
               onClick={() => setTab('admin')}
               aria-pressed={tab === 'admin'}
-              className={`flex items-center gap-1.5 px-3.5 py-2 font-display text-sm font-bold tracking-wide uppercase transition-colors ${tab === 'admin' ? 'bg-lime text-ink' : 'text-paper/80 hover:text-paper'}`}
+              aria-label="Admin"
+              className={`flex items-center gap-1.5 px-2.5 py-2 font-display text-xs font-bold tracking-wide uppercase transition-colors sm:px-3.5 sm:text-sm ${tab === 'admin' ? 'bg-lime text-ink' : 'text-paper/80 hover:text-paper'}`}
             >
-              <ShieldCheck size={15} /> Admin
+              <ShieldCheck size={15} /> <span className="hidden min-[420px]:inline">Admin</span>
             </button>
           </nav>
         </div>
