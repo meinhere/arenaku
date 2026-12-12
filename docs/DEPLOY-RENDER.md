@@ -29,9 +29,12 @@ Semua akun di bawah bisa dibuat dengan login GitHub, tanpa kartu.
 
 1. Buka [neon.tech](https://neon.tech), daftar dengan akun GitHub.
 2. Buat project baru: nama `arenaku`, region **Singapore** (paling dekat Indonesia).
-3. Di halaman project, salin **pooled connection string** (host-nya mengandung
-   `-pooler`), bentuknya:
-   `postgresql://user:password@ep-xxxx-pooler.ap-southeast-1.aws.neon.tech/neondb?sslmode=require`
+3. Di halaman project, salin **direct connection string** (matikan toggle
+   "Connection pooling"; host-nya TIDAK mengandung `-pooler`), bentuknya:
+   `postgresql://user:password@ep-xxxx.ap-southeast-1.aws.neon.tech/neondb?sslmode=require`
+   Jangan pakai pooled string: PgBouncer transaction-pooling dapat memutus
+   prepared statement native PDO Laravel dan menggagalkan migrasi
+   (SQLSTATE[25P02]). Satu instance Render tidak membutuhkan pooling.
 4. Simpan string itu; akan ditempel ke Render sebagai `DATABASE_URL`.
 
 Batas gratis Neon: 0,5 GB storage dan compute yang tidur saat idle (bangun
@@ -43,7 +46,7 @@ dalam hitungan detik). Untuk skala demo satu venue, ini lebih dari cukup.
 2. **New → Blueprint**, pilih repo `meinhere/arenaku`. Render membaca
    `render.yaml` di repo dan menyiapkan service `arenaku-api`.
 3. Isi env yang diminta (yang bertanda `sync: false` di `render.yaml`):
-   - `DATABASE_URL` — pooled connection string dari Neon.
+   - `DATABASE_URL` — direct connection string dari Neon (tanpa `-pooler`).
    - `ADMIN_PASSWORD` — kata sandi admin demo, minimal 12 karakter. Ini yang
      dipakai login admin nanti (email `admin@arenaku.test`). Jangan dibagikan.
    - `APP_KEY` — buat di komputer lokal: jalankan
@@ -145,7 +148,7 @@ sendiri dan hapus akun demo.
   `FRONTEND_URL` belum diisi atau `VITE_API_URL` bukan `/api`. Periksa dua
   hal itu dulu, lalu redeploy backend dan frontend.
 - **Jadwal kosong / error 500:** cek log Render (tab Logs). Penyebab umum:
-  `DATABASE_URL` salah tempel (pastikan pooled string utuh termasuk
+  `DATABASE_URL` salah tempel (pastikan direct string utuh termasuk
   `?sslmode=require`) atau `APP_KEY` belum diisi.
 - **Sweep 403:** `SCHEDULER_SECRET` di GitHub tidak sama dengan di Render.
 - **Halaman pertama lambat ±1 menit:** itu cold start Render; normal di tier

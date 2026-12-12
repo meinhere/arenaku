@@ -35,7 +35,10 @@ services:
       # --- Database: Neon PostgreSQL ---
       - key: DB_CONNECTION
         value: pgsql
-      # Pooled connection string dari Neon (host mengandung "-pooler").
+      # Connection string DIRECT dari Neon (host TANPA "-pooler").
+      # PgBouncer transaction-pooling dapat memutus prepared statement
+      # native PDO Laravel (SQLSTATE 25P02 saat migrasi); satu instance
+      # Render tidak membutuhkan pooling.
       - key: DATABASE_URL
         sync: false
       - key: DB_SSLMODE
