@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\AdminBookingController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BookingController;
 use App\Http\Controllers\Api\FieldController;
+use App\Http\Controllers\Api\InternalSweepController;
 use App\Http\Controllers\Api\MemberController;
 use App\Http\Controllers\Api\PriceRuleController;
 use App\Http\Controllers\Api\ReportController;
@@ -18,6 +19,9 @@ Route::get('/venue', [VenueController::class, 'show']);
 Route::get('/schedule', [ScheduleController::class, 'index']);
 Route::middleware('throttle:booking-create')->post('/bookings', [BookingController::class, 'store']);
 Route::middleware('throttle:booking-lookup')->get('/bookings/{code}', [BookingController::class, 'show']);
+
+// ---- Internal (scheduler eksternal; dilindungi X-Scheduler-Secret) ----
+Route::middleware('throttle:sweep')->post('/internal/sweep-expired', InternalSweepController::class);
 
 // ---- Admin ----
 Route::middleware('throttle:login')->post('/admin/login', [AuthController::class, 'login']);

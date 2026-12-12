@@ -99,6 +99,19 @@ return [
 
     'key' => env('APP_KEY'),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Rahasia scheduler eksternal
+    |--------------------------------------------------------------------------
+    |
+    | Token untuk endpoint POST /api/internal/sweep-expired yang dipanggil
+    | scheduler eksternal (GitHub Actions) pada hosting tanpa cron persisten.
+    | Kosong = endpoint menolak semua request.
+    |
+    */
+
+    'scheduler_secret' => env('SCHEDULER_SECRET', ''),
+
     'previous_keys' => [
         ...array_filter(
             explode(',', (string) env('APP_PREVIOUS_KEYS', ''))

@@ -10,10 +10,10 @@ use Illuminate\Support\Facades\Schema;
  * Anti double-booking ditegakkan database lewat kolom `slot_key` pada
  * booking_slots: slot aktif memiliki slot_key = "{field_id}|{date}|{hour}",
  * slot tidak aktif (booking batal/kedaluwarsa) memiliki slot_key = NULL.
- * Indeks UNIQUE pada slot_key bekerja sama di SQLite dan MySQL karena
- * keduanya mengizinkan banyak nilai NULL dalam indeks unik, sehingga
- * pendekatan ini portabel tanpa generated column khusus MySQL atau
- * partial index khusus SQLite/PostgreSQL.
+ * Indeks UNIQUE pada slot_key bekerja sama di SQLite, MySQL, dan
+ * PostgreSQL karena ketiganya mengizinkan banyak nilai NULL dalam indeks
+ * unik, sehingga pendekatan ini portabel tanpa generated column khusus
+ * MySQL atau partial index khusus SQLite/PostgreSQL.
  */
 return new class extends Migration
 {

@@ -13,6 +13,11 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // Di belakang proxy PaaS (Render) dan rewrite Vercel, IP klien dan
+        // skema HTTPS datang lewat X-Forwarded-*. Tanpa ini rate limiting
+        // per-IP dan deteksi HTTPS salah baca. Aman di PaaS karena hanya
+        // load balancer platform yang bisa menjangkau aplikasi.
+        $middleware->trustProxies(at: '*');
         // Token admin dari cookie httpOnly diterjemahkan sebelum auth:sanctum berjalan;
         // header keamanan diterapkan ke seluruh respons API.
         $middleware->api(prepend: [

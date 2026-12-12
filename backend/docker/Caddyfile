@@ -1,0 +1,16 @@
+# FrankenPHP/Caddy untuk ArenaKu di Render.
+# Render mengakhiri TLS di load balancer-nya, jadi Caddy cukup HTTP di $PORT.
+{
+	frankenphp {
+		# Mode klasik (bukan worker): aman untuk semua pola Laravel,
+		# 4 thread cukup untuk skala satu venue di 512 MB RAM.
+		num_threads 4
+	}
+	auto_https off
+}
+
+:{$PORT:8000} {
+	root * /app/public
+	encode zstd gzip
+	php_server
+}

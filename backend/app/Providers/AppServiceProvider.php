@@ -46,5 +46,11 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('login', fn (Request $request) => Limit::perMinute(10)
             ->by($request->ip())
             ->response($tooMany));
+
+        // Sweep internal: scheduler sah memanggil tiap 5 menit; batas ini
+        // hanya menahan penebakan rahasia dari satu IP.
+        RateLimiter::for('sweep', fn (Request $request) => Limit::perMinute(30)
+            ->by($request->ip())
+            ->response($tooMany));
     }
 }

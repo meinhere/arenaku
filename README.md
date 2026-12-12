@@ -187,6 +187,21 @@ Admin (cookie httpOnly dari login; klien non-browser juga bisa memakai
 - `GET|PUT /api/admin/settings`
 - `GET /api/admin/reports/summary?from=&to=`
 
+Internal (scheduler eksternal):
+
+- `POST /api/internal/sweep-expired` — lepas hold kedaluwarsa; wajib header
+  `X-Scheduler-Secret` yang cocok dengan env `SCHEDULER_SECRET`
+
+## Deploy demo gratis (Render + Neon + Vercel)
+
+Untuk demo dan uji coba manual tanpa kartu kredit: backend Laravel berjalan
+sebagai container Docker (FrankenPHP) di Render, database PostgreSQL di Neon,
+frontend di Vercel dengan rewrite `/api/*` ke Render agar cookie login admin
+tetap satu domain, dan sweep hold dipicu GitHub Actions tiap 5 menit.
+Panduan langkah demi langkah: [docs/DEPLOY-RENDER.md](docs/DEPLOY-RENDER.md).
+Kit-nya: `render.yaml`, `backend/Dockerfile`, `frontend/vercel.json`,
+`.github/workflows/sweep.yml`.
+
 ## Produksi (ringkas)
 
 Checklist lengkap: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Ringkasnya:

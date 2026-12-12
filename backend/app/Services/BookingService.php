@@ -249,8 +249,8 @@ class BookingService
      * tanpa memanggil busy handler, dan transaction_mode=IMMEDIATE hanya
      * dihormati PHP >= 8.4. Pada deployment satu server, file lock aplikasi
      * mengubah rebutan penulis menjadi antrean rapi: transaksi berjalan
-     * tanpa kontensi, retry tinggal menjadi jaring pengaman. Di MySQL
-     * lock baris sudah cukup, helper ini tidak melakukan apa-apa.
+     * tanpa kontensi, retry tinggal menjadi jaring pengaman. Di MySQL dan
+     * PostgreSQL lock baris sudah cukup, helper ini tidak melakukan apa-apa.
      */
     private function withWriteLock(callable $callback): mixed
     {
@@ -299,8 +299,11 @@ class BookingService
         return str_contains($msg, 'database is locked')
             || str_contains($msg, 'database table is locked')
             || str_contains($msg, 'Deadlock found')
+            || str_contains($msg, 'deadlock detected') // PostgreSQL
             || str_contains($msg, 'Lock wait timeout')
-            || in_array((string) $e->getCode(), ['40001', '1213', '1205'], true);
+            // 40001 serialization_failure, 40P01 deadlock_detected (pgsql),
+            // 55P03 lock_not_available (pgsql), 1213/1205 MySQL.
+            || in_array((string) $e->getCode(), ['40001', '40P01', '55P03', '1213', '1205'], true);
     }
 
     /** Lepas semua hold yang kedaluwarsa; mengembalikan jumlah booking yang dilepas. */
@@ -392,9 +395,11 @@ class BookingService
     private function isUniqueViolation(PDOException $e): bool
     {
         $msg = $e->getMessage();
-        return str_contains($msg, 'UNIQUE constraint failed')
-            || str_contains($msg, 'Duplicate entry')
-            || (string) $e->getCode() === '23000';
+        return str_contains($msg, 'UNIQUE constraint failed') // SQLite
+            || str_contains($msg, 'Duplicate entry') // MySQL
+            || str_contains($msg, 'duplicate key value violates unique constraint') // PostgreSQL
+            // 23000 integrity_constraint_violation (SQLite/MySQL), 23505 unique_violation (pgsql)
+            || in_array((string) $e->getCode(), ['23000', '23505'], true);
     }
 
     private function isCodeCollision(PDOException $e): bool

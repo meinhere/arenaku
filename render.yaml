@@ -1,0 +1,72 @@
+# Blueprint Render untuk ArenaKu (backend Laravel + PostgreSQL Neon).
+# Cara pakai: Render Dashboard -> New -> Blueprint -> pilih repo ini.
+# Panduan lengkap berbahasa Indonesia: docs/DEPLOY-RENDER.md
+services:
+  - type: web
+    name: arenaku-api
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerContext: ./backend
+    dockerfilePath: ./backend/Dockerfile
+    # /up adalah health endpoint bawaan Laravel (tanpa query database berat).
+    healthCheckPath: /up
+    autoDeploy: true
+    envVars:
+      - key: APP_NAME
+        value: ArenaKu
+      - key: APP_ENV
+        value: production
+      - key: APP_DEBUG
+        value: "false"
+      # APP_KEY: isi manual (sync: false). Buat dengan perintah lokal:
+      #   php artisan key:generate --show
+      # lalu tempel hasilnya (diawali "base64:") di dashboard Render.
+      - key: APP_KEY
+        sync: false
+      # APP_URL diisi setelah service jadi, mis. https://arenaku-api.onrender.com
+      - key: APP_URL
+        sync: false
+      # Domain frontend Vercel, mis. https://arenaku.vercel.app
+      # (untuk CORS akses langsung; alur utama lewat rewrite Vercel satu domain)
+      - key: FRONTEND_URL
+        sync: false
+
+      # --- Database: Neon PostgreSQL ---
+      - key: DB_CONNECTION
+        value: pgsql
+      # Pooled connection string dari Neon (host mengandung "-pooler").
+      - key: DATABASE_URL
+        sync: false
+      - key: DB_SSLMODE
+        value: require
+
+      # --- Store persisten di Neon (filesystem Render ephemeral) ---
+      - key: CACHE_STORE
+        value: database
+      - key: CACHE_LIMITER
+        value: database
+      - key: SESSION_DRIVER
+        value: database
+      - key: QUEUE_CONNECTION
+        value: database
+
+      # --- Keamanan & sesi admin ---
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: SESSION_SECURE_COOKIE
+        value: "true"
+      - key: SANCTUM_EXPIRATION_MINUTES
+        value: "720"
+      - key: LOG_LEVEL
+        value: warning
+
+      # Kata sandi admin demo (min. 12 karakter). Isi manual, jangan dibagikan.
+      - key: ADMIN_PASSWORD
+        sync: false
+      # "true" hanya untuk deploy pertama (mengisi data demo), lalu ubah ke "false".
+      - key: SEED_DEMO
+        value: "true"
+      # Rahasia untuk GitHub Actions sweep; samakan dengan GitHub Secret SCHEDULER_SECRET.
+      - key: SCHEDULER_SECRET
+        generateValue: true
