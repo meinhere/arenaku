@@ -16,6 +16,23 @@ export interface Booking {
   total_amount: number; dp_amount: number; paid_amount: number; outstanding_amount: number
   status: string; hold_expires_at: string | null; source: string
 }
+export interface OperatingHour { day_of_week: number; open_hour: number; close_hour: number }
+export interface AdminField { id: number; name: string; surface: string | null; is_active: boolean; operating_hours: OperatingHour[]; price_rules: PriceRule[] }
+export interface MemberSchedule { id: number; field_id: number; day_of_week: number; start_hour: number; end_hour: number; valid_from: string; valid_until: string }
+export interface Member {
+  id: number; team_name: string; tier: string | null; active_from: string; active_until: string
+  customer: { id: number; name: string; phone_wa: string }
+  schedules: MemberSchedule[]
+}
+export interface MemberPayload {
+  team_name: string; customer_name: string; customer_wa: string; tier?: string | null
+  active_from: string; active_until: string
+  schedule?: { field_id: number; day_of_week: number; start_hour: number; end_hour: number } | null
+}
+export interface VenueSettings {
+  name: string; address: string | null; whatsapp_admin: string
+  dp_percent: number; hold_minutes: number; payment_instructions: string | null
+}
 export interface ReportSummary {
   period: { from: string; to: string }; revenue: number; bookings_count: number
   booked_hours: number; capacity_hours: number; occupancy_percent: number
@@ -60,6 +77,23 @@ export const api = {
   manualBooking: (token: string, payload: { field_id: number; customer_name: string; customer_wa: string; date: string; start_hour: number; end_hour: number }) =>
     request<{ booking: Booking }>('/admin/bookings', { method: 'POST', body: JSON.stringify(payload) }, token),
   report: (token: string) => request<ReportSummary>('/admin/reports/summary', {}, token),
+  adminFields: (token: string) => request<{ fields: AdminField[] }>('/admin/fields', {}, token),
+  createPriceRule: (token: string, fieldId: number, payload: { day_type: string; start_hour: number; end_hour: number; price_per_hour: number }) =>
+    request<{ price_rule: PriceRule }>(`/admin/fields/${fieldId}/price-rules`, { method: 'POST', body: JSON.stringify(payload) }, token),
+  updatePriceRule: (token: string, id: number, payload: { day_type: string; start_hour: number; end_hour: number; price_per_hour: number }) =>
+    request<{ price_rule: PriceRule }>(`/admin/price-rules/${id}`, { method: 'PUT', body: JSON.stringify(payload) }, token),
+  deletePriceRule: (token: string, id: number) =>
+    request<{ message: string }>(`/admin/price-rules/${id}`, { method: 'DELETE' }, token),
+  members: (token: string) => request<{ members: Member[] }>('/admin/members', {}, token),
+  createMember: (token: string, payload: MemberPayload) =>
+    request<{ member: Member }>('/admin/members', { method: 'POST', body: JSON.stringify(payload) }, token),
+  updateMember: (token: string, id: number, payload: MemberPayload) =>
+    request<{ member: Member }>(`/admin/members/${id}`, { method: 'PUT', body: JSON.stringify(payload) }, token),
+  deleteMember: (token: string, id: number) =>
+    request<{ message: string }>(`/admin/members/${id}`, { method: 'DELETE' }, token),
+  settings: (token: string) => request<{ settings: VenueSettings }>('/admin/settings', {}, token),
+  updateSettings: (token: string, payload: Partial<VenueSettings>) =>
+    request<{ settings: VenueSettings }>('/admin/settings', { method: 'PUT', body: JSON.stringify(payload) }, token),
 }
 
 export const rupiah = (n: number) => 'Rp' + n.toLocaleString('id-ID')

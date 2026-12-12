@@ -190,6 +190,64 @@ class BookingTest extends TestCase
         $this->postJson('/api/admin/login', ['email' => 'admin@arenaku.test', 'password' => 'salah'])->assertUnauthorized();
     }
 
+    public function test_update_member_mengubah_jadwal_dan_bentrok_dengan_member_lain_ditolak(): void
+    {
+        $admin = $this->actingAs($this->admin, 'sanctum');
+        $base = [
+            'active_from' => $this->weekday->toDateString(),
+            'active_until' => $this->weekday->addMonth()->toDateString(),
+        ];
+        $memberA = $admin->postJson('/api/admin/members', $base + [
+            'team_name' => 'Garuda FC', 'customer_name' => 'Andi', 'customer_wa' => '081277777777',
+            'schedule' => ['field_id' => $this->field->id, 'day_of_week' => CarbonImmutable::MONDAY, 'start_hour' => 19, 'end_hour' => 21],
+        ])->assertCreated()->json('member');
+        $memberB = $admin->postJson('/api/admin/members', $base + [
+            'team_name' => 'Rajawali FC', 'customer_name' => 'Budi', 'customer_wa' => '081288888888',
+            'schedule' => ['field_id' => $this->field->id, 'day_of_week' => CarbonImmutable::TUESDAY, 'start_hour' => 19, 'end_hour' => 21],
+        ])->assertCreated()->json('member');
+        // Memindahkan jadwal A ke Selasa 20–22 bentrok dengan B → ditolak, jadwal A tidak berubah
+        $admin->putJson("/api/admin/members/{$memberA['id']}", [
+            'schedule' => ['field_id' => $this->field->id, 'day_of_week' => CarbonImmutable::TUESDAY, 'start_hour' => 20, 'end_hour' => 22],
+        ])->assertUnprocessable()->assertJsonValidationErrors('schedule');
+        $this->assertDatabaseHas('member_schedules', ['member_id' => $memberA['id'], 'day_of_week' => CarbonImmutable::MONDAY, 'start_hour' => 19]);
+        // Update sah: ganti nama tim, paket, dan jam Senin 17–19
+        $admin->putJson("/api/admin/members/{$memberA['id']}", [
+            'team_name' => 'Garuda United', 'tier' => 'Pro',
+            'schedule' => ['field_id' => $this->field->id, 'day_of_week' => CarbonImmutable::MONDAY, 'start_hour' => 17, 'end_hour' => 19],
+        ])->assertOk()->assertJsonPath('member.team_name', 'Garuda United')
+            ->assertJsonPath('member.schedules.0.start_hour', 17);
+        // Slot Senin 19 kini bebas untuk booking publik
+        $this->postJson('/api/bookings', $this->payload())->assertCreated();
+        $this->assertDatabaseHas('audit_logs', ['action' => 'member.updated', 'entity_id' => $memberA['id']]);
+    }
+
+    public function test_admin_mengelola_tarif_dan_pengaturan_venue(): void
+    {
+        $admin = $this->actingAs($this->admin, 'sanctum');
+        // Ubah tarif malam weekday 130rb -> 145rb: booking 2 jam menjadi Rp290.000
+        $night = $this->field->priceRules()->where('day_type', 'weekday')->where('start_hour', 16)->first();
+        $admin->putJson("/api/admin/price-rules/{$night->id}", ['price_per_hour' => 145000])
+            ->assertOk()->assertJsonPath('price_rule.price_per_hour', 145000);
+        // Tambah lalu hapus aturan tarif baru
+        $newId = $admin->postJson("/api/admin/fields/{$this->field->id}/price-rules", [
+            'day_type' => 'weekend', 'start_hour' => 5, 'end_hour' => 8, 'price_per_hour' => 90000,
+        ])->assertCreated()->json('price_rule.id');
+        $admin->deleteJson("/api/admin/price-rules/{$newId}")->assertOk();
+        $this->assertDatabaseMissing('price_rules', ['id' => $newId]);
+        // Pengaturan: DP 30%, hold 45 menit, WA admin baru
+        $admin->putJson('/api/admin/settings', [
+            'dp_percent' => 30, 'hold_minutes' => 45, 'whatsapp_admin' => '0813-9999-8888',
+        ])->assertOk()->assertJsonPath('settings.dp_percent', 30)
+            ->assertJsonPath('settings.whatsapp_admin', '6281399998888');
+        // Booking publik memakai tarif & pengaturan baru
+        $resp = $this->postJson('/api/bookings', $this->payload())->assertCreated();
+        $resp->assertJsonPath('booking.total_amount', 290000)
+            ->assertJsonPath('booking.dp_amount', 87000);
+        $this->assertStringStartsWith('https://wa.me/6281399998888', $resp->json('whatsapp_url'));
+        $this->assertDatabaseHas('audit_logs', ['action' => 'price_rule.updated', 'entity_id' => $night->id]);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'settings.updated', 'entity_id' => $this->venue->id]);
+    }
+
     public function test_blokir_maintenance_menolak_booking(): void
     {
         $this->actingAs($this->admin, 'sanctum')->postJson('/api/admin/slot-blocks', [

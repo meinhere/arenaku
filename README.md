@@ -59,7 +59,12 @@ npm run dev                  # http://localhost:5173
 ```
 
 Buka `http://localhost:5173`. Halaman publik menampilkan jadwal 7 hari; tab **Admin**
-untuk panel pengelolaan.
+untuk panel pengelolaan dengan empat sub-tab: **Booking & Laporan** (konfirmasi DP,
+pelunasan, pembatalan, kunci slot, booking manual), **Kelola Tarif** (aturan harga
+per jam per lapangan untuk hari kerja/akhir pekan), **Kelola Member** (member rutin
+dengan jadwal mingguan yang mengunci slot publik), dan **Pengaturan Venue** (nama,
+alamat, WhatsApp admin, persen DP, durasi hold, instruksi pembayaran). Perubahan
+tarif dan pengaturan langsung berlaku di halaman publik.
 
 ## Akun admin demo (lokal saja)
 
@@ -82,7 +87,8 @@ Test mencakup: booking bentrok ditolak (409) termasuk uji constraint database,
 hold kedaluwarsa melepas slot, perhitungan tarif malam weekday 2 jam = Rp260.000,
 DP tidak melebihi total, pembayaran tidak melebihi tagihan, kode booking unik,
 validasi nomor WhatsApp Indonesia, jam selesai > jam mulai, jadwal member rutin
-tidak bentrok, pembatalan membebaskan slot, audit log, dan proteksi endpoint admin.
+tidak bentrok (termasuk saat member diubah jadwalnya), pembatalan membebaskan slot,
+audit log, dan proteksi endpoint admin.
 
 Build frontend:
 
@@ -107,7 +113,8 @@ arenaku/
 │   └── tests/Feature/              # BookingTest
 ├── frontend/           # Vite React TypeScript
 │   └── src/
-│       ├── App.tsx     # halaman publik + panel admin
+│       ├── App.tsx     # halaman publik + kerangka panel admin
+│       ├── admin/      # TarifView, MemberView, SettingsView
 │       └── api.ts      # klien API bertipe
 └── docs/
     └── ARCHITECTURE.md # skema, anti double-booking, penanganan bug, testing
@@ -130,7 +137,7 @@ Admin (Sanctum, `Authorization: Bearer <token>`):
 - `GET|POST /api/admin/fields`, `PUT|DELETE /api/admin/fields/{id}`,
   `POST /api/admin/fields/{id}/price-rules`, `PUT|DELETE /api/admin/price-rules/{id}`
 - `GET|POST /api/admin/slot-blocks`, `DELETE /api/admin/slot-blocks/{id}`
-- `GET|POST /api/admin/members`, `DELETE /api/admin/members/{id}`
+- `GET|POST /api/admin/members`, `PUT|DELETE /api/admin/members/{id}`
 - `GET|PUT /api/admin/settings`
 - `GET /api/admin/reports/summary?from=&to=`
 

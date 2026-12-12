@@ -1,7 +1,10 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CalendarDays, CheckCircle2, ClipboardList, Lock, LogOut, MessageCircle, ShieldCheck, Wrench } from 'lucide-react'
+import { CalendarDays, CheckCircle2, ClipboardList, Lock, LogOut, MessageCircle, Settings, ShieldCheck, Tags, Users, Wrench } from 'lucide-react'
 import { api, jam, rupiah, type Booking, type ScheduleDay } from './api'
+import TarifView from './admin/TarifView'
+import MemberView from './admin/MemberView'
+import SettingsView from './admin/SettingsView'
 
 const STATUS_LABEL: Record<string, string> = {
   available: 'Kosong', booked: 'Terisi', hold: 'Menunggu DP',
@@ -153,7 +156,10 @@ function PublicView() {
   )
 }
 
+type AdminTab = 'booking' | 'tarif' | 'member' | 'pengaturan'
+
 function AdminView({ token, onLogout }: { token: string; onLogout: () => void }) {
+  const [adminTab, setAdminTab] = useState<AdminTab>('booking')
   const queryClient = useQueryClient()
   const bookingsQuery = useQuery({ queryKey: ['admin-bookings'], queryFn: () => api.adminBookings(token) })
   const reportQuery = useQuery({ queryKey: ['report'], queryFn: () => api.report(token) })
@@ -181,6 +187,25 @@ function AdminView({ token, onLogout }: { token: string; onLogout: () => void })
         <h2 className="flex items-center gap-2 text-lg font-bold"><ShieldCheck size={20} /> Panel Admin</h2>
         <button onClick={onLogout} className="flex items-center gap-1 rounded-lg bg-neutral-200 px-3 py-2 text-sm font-semibold"><LogOut size={16} /> Keluar</button>
       </div>
+      <nav className="flex flex-wrap gap-2">
+        {([
+          ['booking', 'Booking & Laporan', ClipboardList],
+          ['tarif', 'Kelola Tarif', Tags],
+          ['member', 'Kelola Member', Users],
+          ['pengaturan', 'Pengaturan Venue', Settings],
+        ] as const).map(([key, label, Icon]) => (
+          <button key={key} onClick={() => setAdminTab(key)}
+            className={`flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-semibold ${adminTab === key ? 'bg-emerald-700 text-white' : 'bg-white text-neutral-700 border border-neutral-300'}`}>
+            <Icon size={15} /> {label}
+          </button>
+        ))}
+      </nav>
+
+      {adminTab === 'tarif' && <TarifView token={token} />}
+      {adminTab === 'member' && <MemberView token={token} />}
+      {adminTab === 'pengaturan' && <SettingsView token={token} />}
+
+      {adminTab === 'booking' && (<>
       {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
 
       {report && (
@@ -300,6 +325,7 @@ function AdminView({ token, onLogout }: { token: string; onLogout: () => void })
           </button>
         </section>
       </div>
+      </>)}
     </div>
   )
 }
