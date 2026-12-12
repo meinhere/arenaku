@@ -52,4 +52,13 @@ ENV HOME=/home/arenaku \
 EXPOSE 7860
 
 USER arenaku
+# Binary FrankenPHP resmi membawa file capability (cap_net_bind_service)
+# untuk port <1024. Runtime container terbatas (Render) menolak exec
+# binary ber-capability dengan "Operation not permitted". Kita bind ke
+# $PORT (>1024), jadi capability tidak dibutuhkan: salin binary untuk
+# melepas capability-nya.
+RUN cp /usr/local/bin/frankenphp /usr/local/bin/frankenphp.nocap \
+ && mv /usr/local/bin/frankenphp.nocap /usr/local/bin/frankenphp \
+ && chmod +x /usr/local/bin/frankenphp
+
 ENTRYPOINT ["arenaku-entrypoint"]
