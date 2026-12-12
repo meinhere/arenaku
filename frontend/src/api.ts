@@ -75,6 +75,8 @@ const FIELD_LABELS: Record<string, string> = {
  * ini jaring pengaman untuk pesan yang belum tercakup.
  */
 export function translateErrorMessage(raw: string, field?: string): string {
+  // Ringkasan jumlah error dari Laravel masih berbahasa Inggris; terjemahkan.
+  raw = raw.replace(/\(and (\d+) more errors?\)/, '(dan $1 kesalahan lagi)')
   const label = field ? (FIELD_LABELS[field] ?? field) : null
   const patterns: [RegExp, string][] = [
     [/^The .+ field is required\.$/, `${label ?? 'Field ini'} wajib diisi.`],
