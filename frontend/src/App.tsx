@@ -1,7 +1,14 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CalendarDays, CheckCircle2, ClipboardList, Lock, LogOut, MessageCircle, Settings, ShieldCheck, Tags, Users, Wrench } from 'lucide-react'
+import {
+  ArrowDown, CalendarDays, Check, CheckCircle2, ClipboardList, Clock, Lock, LogOut,
+  MapPin, MessageCircle, RotateCcw, Settings, ShieldCheck, Tags, Timer,
+  TriangleAlert, Users, Wallet, Wrench,
+} from 'lucide-react'
 import { api, jam, rupiah, type PublicBooking, type ScheduleDay } from './api'
+import { heroImage } from './assets/hero'
+import { ballImage } from './assets/ball'
+import { CountUp, PitchLines, Reveal, SectionLabel } from './ui'
 import TarifView from './admin/TarifView'
 import MemberView from './admin/MemberView'
 import SettingsView from './admin/SettingsView'
@@ -11,16 +18,46 @@ const STATUS_LABEL: Record<string, string> = {
   member: 'Member rutin', maintenance: 'Maintenance', past: 'Lewat',
 }
 const STATUS_CLASS: Record<string, string> = {
-  available: 'bg-emerald-100 text-emerald-900 border-emerald-300 hover:bg-emerald-200 cursor-pointer',
-  booked: 'bg-red-100 text-red-900 border-red-300',
-  hold: 'bg-amber-100 text-amber-900 border-amber-300',
-  member: 'bg-sky-100 text-sky-900 border-sky-300',
-  maintenance: 'bg-neutral-200 text-neutral-600 border-neutral-300',
-  past: 'bg-neutral-100 text-neutral-400 border-neutral-200',
+  available: 'border-ink bg-lime/25 text-pine hover:-translate-y-0.5 hover:bg-lime/50 hover:shadow-[3px_3px_0_#0B1512] cursor-pointer',
+  booked: 'border-clay/70 bg-clay/15 text-[#9C3312]',
+  hold: 'border-amber bg-amber/25 text-[#8A5A12]',
+  member: 'border-teal/70 bg-teal/15 text-teal',
+  maintenance: 'slot-maintenance border-ink/40 text-ink/60',
+  past: 'border-ink/20 bg-sand/50 text-ink/35',
 }
 const BOOKING_STATUS_LABEL: Record<string, string> = {
   hold: 'Menunggu DP', confirmed: 'Terkonfirmasi', cancelled: 'Batal',
   expired: 'Kedaluwarsa', completed: 'Selesai', no_show: 'Tidak hadir',
+}
+const BOOKING_STATUS_CLASS: Record<string, string> = {
+  hold: 'border-amber bg-amber/25 text-[#8A5A12]',
+  confirmed: 'border-moss bg-lime/30 text-pine',
+  cancelled: 'border-clay/70 bg-clay/15 text-[#9C3312]',
+  expired: 'border-ink/30 bg-sand text-ink/50',
+  completed: 'border-teal/70 bg-teal/15 text-teal',
+  no_show: 'border-clay/70 bg-clay/15 text-[#9C3312]',
+}
+
+const tanggalFmt = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })
+function formatTanggal(date: string): string {
+  return tanggalFmt.format(new Date(`${date}T00:00:00`))
+}
+
+function ScheduleSkeleton() {
+  return (
+    <div aria-hidden="true">
+      {[0, 1].map((d) => (
+        <div key={d} className="mb-8">
+          <div className="skeleton mb-3 h-7 w-64 rounded-md" />
+          <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+            {Array.from({ length: 15 }).map((_, i) => (
+              <div key={i} className="skeleton h-14 rounded-md" />
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  )
 }
 
 function PublicView() {
@@ -70,89 +107,321 @@ function PublicView() {
     onError: (e: Error) => setError(e.message),
   })
 
-  if (venueQuery.isLoading) return <p className="p-6">Memuat jadwal…</p>
-  if (venueQuery.isError) return <p className="p-6 text-red-700">Gagal memuat data. Pastikan backend berjalan (php artisan serve).</p>
+  if (venueQuery.isLoading) {
+    return (
+      <div className="mx-auto max-w-6xl px-4 py-10" aria-busy="true">
+        <div className="skeleton mb-8 h-64 rounded-lg" />
+        <ScheduleSkeleton />
+      </div>
+    )
+  }
+  if (venueQuery.isError) {
+    return (
+      <div className="mx-auto max-w-6xl px-4 py-16">
+        <div className="ak-card mx-auto max-w-md p-6 text-center">
+          <TriangleAlert className="mx-auto mb-3 text-clay" size={36} />
+          <h2 className="font-display text-xl font-extrabold uppercase">Jadwal belum bisa dimuat</h2>
+          <p className="mt-2 text-sm text-ink/70">
+            Server booking sedang tidak terjangkau. Coba lagi sebentar lagi, atau hubungi admin venue lewat WhatsApp untuk cek jam kosong.
+          </p>
+          <button className="ak-btn ak-btn-lime mt-4" onClick={() => venueQuery.refetch()}>
+            <RotateCcw size={16} /> Coba lagi
+          </button>
+        </div>
+      </div>
+    )
+  }
   const venue = venueQuery.data!.venue
+  const fields = venueQuery.data!.fields
+  const activeField = fields.find((f) => f.id === activeFieldId)
+  const emptyToday = days[0]?.slots.filter((s) => s.status === 'available').length ?? 0
+  const minPrice = Math.min(...fields.flatMap((f) => f.price_rules.map((r) => r.price_per_hour)))
+  const openHour = days[0]?.open_hour
+  const closeHour = days[0]?.close_hour
+
+  const marqueeItems = [
+    { icon: MapPin, text: venue.address ?? 'Alamat venue menyusul' },
+    { icon: Clock, text: openHour !== undefined ? `Buka setiap hari ${jam(openHour)}–${jam(closeHour ?? 23)} WIB` : 'Buka setiap hari' },
+    { icon: Wallet, text: `DP ${venue.dp_percent}% untuk mengunci slot` },
+    { icon: Timer, text: `Slot ditahan ${venue.hold_minutes} menit menunggu DP` },
+    { icon: MessageCircle, text: 'Konfirmasi cepat lewat WhatsApp admin' },
+    { icon: CalendarDays, text: 'Jadwal 7 hari ke depan selalu diperbarui' },
+  ]
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
-      <section className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm">
-        <div className="mb-4 flex flex-wrap items-center gap-2">
-          {venueQuery.data!.fields.map((f) => (
-            <button key={f.id} onClick={() => { setFieldId(f.id); setSelected({ date: '', hours: [] }) }}
-              className={`rounded-full px-4 py-2 text-sm font-semibold ${f.id === activeFieldId ? 'bg-emerald-700 text-white' : 'bg-neutral-100 text-neutral-700'}`}>
-              {f.name}
-            </button>
-          ))}
-        </div>
-        <div className="mb-3 flex flex-wrap gap-3 text-xs">
-          {Object.entries(STATUS_LABEL).map(([k, label]) => (
-            <span key={k} className="flex items-center gap-1">
-              <span className={`inline-block h-3 w-3 rounded border ${STATUS_CLASS[k]}`} /> {label}
-            </span>
-          ))}
-        </div>
-        <div className="space-y-4">
-          {days.map((day) => (
-            <div key={day.date}>
-              <h3 className="mb-2 text-sm font-bold capitalize">{day.day_name}, {day.date} <span className="font-normal text-neutral-500">({day.day_type === 'weekend' ? 'akhir pekan' : 'hari kerja'})</span></h3>
-              <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-5">
-                {day.slots.map((slot) => {
-                  const isSelected = selected.date === day.date && selected.hours.includes(slot.hour)
-                  return (
-                    <button key={slot.hour} disabled={slot.status !== 'available'}
-                      onClick={() => toggleHour(day.date, slot.hour)}
-                      className={`rounded-lg border px-1 py-2 text-center text-xs ${isSelected ? 'border-emerald-800 bg-emerald-700 text-white' : STATUS_CLASS[slot.status]}`}>
-                      <div className="font-bold">{jam(slot.hour)}</div>
-                      <div>{slot.price ? `${slot.price / 1000}rb` : '-'}</div>
-                    </button>
-                  )
-                })}
-              </div>
+    <>
+      {/* ---------- HERO ---------- */}
+      <section className="relative overflow-hidden bg-ink text-paper">
+        <img src={heroImage} alt="" className="absolute inset-0 h-full w-full object-cover" />
+        <div className="absolute inset-0 bg-gradient-to-r from-ink via-ink/85 to-ink/30" aria-hidden="true" />
+        <PitchLines className="absolute inset-0 h-full w-full text-paper/15" />
+        <div className="relative mx-auto max-w-6xl px-4 py-14 sm:py-20">
+          <p className="animate-rise font-mono text-xs font-bold tracking-[0.25em] text-lime uppercase">
+            Booking Lapangan Futsal
+          </p>
+          <h1 className="animate-rise mt-3 max-w-3xl font-display text-5xl leading-[0.95] font-black tracking-tight uppercase sm:text-7xl" style={{ animationDelay: '80ms' }}>
+            {venue.name}
+          </h1>
+          <p className="animate-rise mt-4 max-w-xl text-base leading-relaxed text-paper/85 sm:text-lg" style={{ animationDelay: '160ms' }}>
+            Jadwal di halaman ini sama persis dengan catatan admin. Pilih jam kosong, kunci dengan DP,
+            selesai — tanpa bolak-balik tanya &ldquo;jam segini masih kosong?&rdquo;
+          </p>
+
+          <dl className="animate-rise mt-10 flex flex-wrap gap-x-10 gap-y-6" style={{ animationDelay: '240ms' }}>
+            <div className="border-l-2 border-lime pl-3">
+              <dd className="font-mono text-3xl font-bold text-lime sm:text-4xl">
+                <CountUp value={emptyToday} />
+              </dd>
+              <dt className="mt-1 text-[11px] font-bold tracking-[0.14em] text-paper/70 uppercase">
+                Slot kosong hari ini{activeField ? ` · ${activeField.name}` : ''}
+              </dt>
             </div>
-          ))}
+            <div className="border-l-2 border-lime pl-3">
+              <dd className="font-mono text-3xl font-bold text-lime sm:text-4xl">
+                {Number.isFinite(minPrice) ? <CountUp value={minPrice} format={(n) => rupiah(n)} /> : '—'}
+              </dd>
+              <dt className="mt-1 text-[11px] font-bold tracking-[0.14em] text-paper/70 uppercase">Tarif mulai dari / jam</dt>
+            </div>
+            <div className="border-l-2 border-lime pl-3">
+              <dd className="font-mono text-3xl font-bold text-lime sm:text-4xl">
+                <CountUp value={venue.dp_percent} format={(n) => `${n}%`} />
+              </dd>
+              <dt className="mt-1 text-[11px] font-bold tracking-[0.14em] text-paper/70 uppercase">DP untuk kunci slot</dt>
+            </div>
+          </dl>
+
+          <a href="#jadwal" className="ak-btn ak-btn-lime animate-rise mt-10 font-display tracking-wide uppercase" style={{ animationDelay: '320ms' }}>
+            Lihat jadwal & booking <ArrowDown size={16} />
+          </a>
         </div>
       </section>
 
-      <aside className="h-fit rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm">
-        <h2 className="mb-3 flex items-center gap-2 text-lg font-bold"><CalendarDays size={20} /> Booking Lapangan</h2>
-        {result ? (
-          <div className="space-y-3">
-            <p className="flex items-center gap-2 font-semibold text-emerald-800"><CheckCircle2 size={18} /> Booking tercatat!</p>
-            <div className="rounded-xl bg-emerald-50 p-3 text-sm">
-              <p>Kode booking: <strong>{result.booking.code}</strong></p>
-              <p>{result.booking.field.name} · {result.booking.date} · {jam(result.booking.start_hour)}–{jam(result.booking.end_hour)}</p>
-              <p>Total {rupiah(result.booking.total_amount)} · DP {rupiah(result.booking.dp_amount)}</p>
-              <p className="text-neutral-600">Slot ditahan {venue.hold_minutes} menit. {venue.payment_instructions}</p>
+      {/* ---------- MARQUEE INFO ---------- */}
+      <div className="overflow-hidden border-y-2 border-ink bg-lime py-2.5 text-ink" aria-label="Info venue">
+        <div className="marquee-track">
+          {[0, 1].map((copy) => (
+            <div key={copy} className="flex shrink-0 items-center" aria-hidden={copy === 1}>
+              {marqueeItems.map(({ icon: Icon, text }) => (
+                <span key={text} className="flex items-center gap-2 px-6 font-mono text-xs font-bold tracking-wide whitespace-nowrap uppercase">
+                  <Icon size={15} strokeWidth={2.5} /> {text}
+                  <span className="ml-4 inline-block h-1.5 w-1.5 rotate-45 bg-ink" aria-hidden="true" />
+                </span>
+              ))}
             </div>
-            <a href={result.whatsapp_url} target="_blank" rel="noreferrer"
-              className="flex items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-3 font-semibold text-white">
-              <MessageCircle size={18} /> Kirim ke WhatsApp Admin
-            </a>
-          </div>
-        ) : (
-          <div className="space-y-3">
-            <p className="text-sm text-neutral-600">Klik jam kosong (1–4 jam berurutan), lalu isi nama dan nomor WhatsApp.</p>
-            {selected.hours.length > 0 && (
-              <div className="rounded-xl bg-neutral-50 p-3 text-sm">
-                <p><strong>{selected.date}</strong> · {jam(selected.hours[0])}–{jam(selected.hours[selected.hours.length - 1] + 1)}</p>
-                <p>Total <strong>{rupiah(total)}</strong> · DP {venue.dp_percent}% = <strong>{rupiah(dp)}</strong></p>
+          ))}
+        </div>
+      </div>
+
+      {/* ---------- JADWAL + TIKET ---------- */}
+      <div className="mx-auto max-w-6xl px-4 py-10">
+        <div className="grid items-start gap-8 lg:grid-cols-[1fr_380px]">
+          <section id="jadwal" className="scroll-mt-20">
+            <SectionLabel no="01" title="Jadwal 7 Hari" />
+
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="inline-flex overflow-hidden rounded-md border-2 border-ink bg-cream" role="tablist" aria-label="Pilih lapangan">
+                {fields.map((f) => (
+                  <button
+                    key={f.id}
+                    role="tab"
+                    aria-selected={f.id === activeFieldId}
+                    onClick={() => { setFieldId(f.id); setSelected({ date: '', hours: [] }) }}
+                    className={`px-4 py-2.5 text-left transition-colors ${f.id === activeFieldId ? 'bg-ink text-lime' : 'text-ink hover:bg-sand'}`}
+                  >
+                    <span className="block font-display text-sm font-extrabold tracking-wide uppercase">{f.name}</span>
+                    {f.surface && <span className={`block font-mono text-[10px] ${f.id === activeFieldId ? 'text-paper/70' : 'text-ink/55'}`}>{f.surface}</span>}
+                  </button>
+                ))}
+              </div>
+              <p className="font-mono text-xs text-ink/60">Klik 1–4 jam berurutan dalam satu hari.</p>
+            </div>
+
+            <div className="mb-6 flex flex-wrap gap-x-4 gap-y-2 text-xs font-semibold">
+              {Object.entries(STATUS_LABEL).map(([k, label]) => (
+                <span key={k} className="flex items-center gap-1.5">
+                  <span className={`inline-block h-3.5 w-3.5 rounded-sm border-[1.5px] ${STATUS_CLASS[k]}`} aria-hidden="true" />
+                  {label}
+                </span>
+              ))}
+              <span className="flex items-center gap-1.5">
+                <span className="flex h-3.5 w-3.5 items-center justify-center rounded-sm border-[1.5px] border-ink bg-lime" aria-hidden="true">
+                  <Check size={10} strokeWidth={3.5} />
+                </span>
+                Pilihanmu
+              </span>
+            </div>
+
+            {scheduleQuery.isLoading ? (
+              <ScheduleSkeleton />
+            ) : scheduleQuery.isError ? (
+              <div className="ak-alert-error flex flex-wrap items-center justify-between gap-3">
+                <span>Jadwal lapangan ini gagal dimuat.</span>
+                <button className="ak-btn ak-btn-ghost ak-btn-sm" onClick={() => scheduleQuery.refetch()}>
+                  <RotateCcw size={14} /> Muat ulang
+                </button>
+              </div>
+            ) : (
+              <div>
+                {days.map((day, dayIdx) => (
+                  <Reveal key={day.date} delay={Math.min(dayIdx * 60, 240)}>
+                    <div className="mb-8">
+                      <div className="sticky top-14 z-20 flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b-2 border-ink bg-paper py-2.5">
+                        <h3 className="font-display text-2xl font-extrabold tracking-wide uppercase">{day.day_name}</h3>
+                        <span className="font-mono text-sm text-ink/60">{formatTanggal(day.date)}</span>
+                        <span className={`ml-auto rounded-sm border-[1.5px] border-ink px-2 py-0.5 font-mono text-[10px] font-bold tracking-wider uppercase ${day.day_type === 'weekend' ? 'bg-amber text-ink' : 'bg-ink text-lime'}`}>
+                          {day.day_type === 'weekend' ? 'Akhir pekan' : 'Hari kerja'}
+                        </span>
+                      </div>
+                      <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-5">
+                        {day.slots.map((slot) => {
+                          const isSelected = selected.date === day.date && selected.hours.includes(slot.hour)
+                          return (
+                            <button
+                              key={slot.hour}
+                              disabled={slot.status !== 'available'}
+                              onClick={() => toggleHour(day.date, slot.hour)}
+                              aria-pressed={isSelected}
+                              aria-label={`${jam(slot.hour)}, ${STATUS_LABEL[slot.status] ?? slot.status}${slot.price ? `, ${rupiah(slot.price)}` : ''}`}
+                              className={`relative rounded-md border-[1.5px] px-1 py-2.5 text-center transition-all duration-150 ${isSelected ? 'animate-slot-pop border-ink bg-lime text-ink shadow-[3px_3px_0_#0B1512]' : STATUS_CLASS[slot.status]}`}
+                            >
+                              {isSelected && (
+                                <span className="absolute top-1 right-1 flex h-4 w-4 items-center justify-center rounded-sm bg-ink text-lime" aria-hidden="true">
+                                  <Check size={11} strokeWidth={3.5} />
+                                </span>
+                              )}
+                              <span className="block font-mono text-sm font-bold">{jam(slot.hour)}</span>
+                              <span className="block font-mono text-[11px] opacity-75">{slot.price ? `${slot.price / 1000}rb` : '—'}</span>
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  </Reveal>
+                ))}
               </div>
             )}
-            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Nama pemesan"
-              className="w-full rounded-xl border border-neutral-300 px-3 py-2.5 text-sm" />
-            <input value={wa} onChange={(e) => setWa(e.target.value)} placeholder="Nomor WhatsApp (08…)"
-              className="w-full rounded-xl border border-neutral-300 px-3 py-2.5 text-sm" />
-            {error && <p className="rounded-lg bg-red-50 p-2 text-sm text-red-700">{error}</p>}
-            <button disabled={selected.hours.length === 0 || !name || !wa || createBooking.isPending}
-              onClick={() => createBooking.mutate()}
-              className="w-full rounded-xl bg-emerald-700 px-4 py-3 font-semibold text-white disabled:opacity-40">
-              {createBooking.isPending ? 'Memproses…' : 'Booking Sekarang'}
-            </button>
+          </section>
+
+          {/* ---------- PANEL TIKET BOOKING ---------- */}
+          <aside className="sticky top-[72px] overflow-hidden rounded-lg border-2 border-ink bg-pine text-paper shadow-[6px_6px_0_#0B1512]">
+            <div className="flex items-center justify-between bg-ink px-5 py-3">
+              <span className="font-display text-base font-extrabold tracking-widest uppercase">Tiket Booking</span>
+              <span className="font-mono text-sm font-bold text-lime">02</span>
+            </div>
+            <div className="p-5">
+              {result ? (
+                <div className="animate-rise space-y-4">
+                  <img src={ballImage} alt="Bola futsal di lapangan" className="h-28 w-full rounded-md border-2 border-paper/30 object-cover" />
+                  <p className="flex items-center gap-2 font-display text-lg font-extrabold tracking-wide text-lime uppercase">
+                    <CheckCircle2 size={20} /> Booking tercatat
+                  </p>
+                  <div>
+                    <p className="font-mono text-[10px] font-bold tracking-[0.2em] text-paper/60 uppercase">Kode booking</p>
+                    <p className="font-mono text-2xl font-bold tracking-wider text-lime">{result.booking.code}</p>
+                  </div>
+                  <div className="space-y-1.5 border-t border-dashed border-paper/40 pt-3 font-mono text-sm">
+                    <p>{result.booking.field.name} · {formatTanggal(result.booking.date)}</p>
+                    <p>{jam(result.booking.start_hour)}–{jam(result.booking.end_hour)} WIB</p>
+                    <p className="flex justify-between"><span className="text-paper/70">Total</span><span className="font-bold">{rupiah(result.booking.total_amount)}</span></p>
+                    <p className="flex justify-between"><span className="text-paper/70">DP ({venue.dp_percent}%)</span><span className="font-bold text-lime">{rupiah(result.booking.dp_amount)}</span></p>
+                  </div>
+                  <p className="text-sm leading-relaxed text-paper/80">
+                    Slotmu ditahan {venue.hold_minutes} menit. {venue.payment_instructions}
+                  </p>
+                  <a href={result.whatsapp_url} target="_blank" rel="noreferrer" className="ak-btn ak-btn-lime w-full py-3 font-display tracking-wide uppercase">
+                    <MessageCircle size={18} /> Kirim ke WhatsApp Admin
+                  </a>
+                  <p className="text-center font-mono text-[11px] text-paper/55">Sebutkan kode booking saat mengirim bukti DP.</p>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  <ol className="space-y-1.5 font-mono text-xs text-paper/75">
+                    <li><span className="font-bold text-lime">1.</span> Klik jam kosong di jadwal</li>
+                    <li><span className="font-bold text-lime">2.</span> Isi nama & nomor WhatsApp</li>
+                    <li><span className="font-bold text-lime">3.</span> Kirim DP, slot langsung terkunci</li>
+                  </ol>
+
+                  <div className="rounded-md border border-paper/25 bg-ink/40 p-3.5">
+                    {selected.hours.length > 0 ? (
+                      <div className="space-y-1.5 font-mono text-sm">
+                        <p className="flex justify-between"><span className="text-paper/65">Lapangan</span><span className="font-bold">{activeField?.name}</span></p>
+                        <p className="flex justify-between"><span className="text-paper/65">Tanggal</span><span className="font-bold">{formatTanggal(selected.date)}</span></p>
+                        <p className="flex justify-between"><span className="text-paper/65">Jam</span><span className="font-bold">{jam(selected.hours[0])}–{jam(selected.hours[selected.hours.length - 1] + 1)} WIB</span></p>
+                        <div className="border-t border-dashed border-paper/40 pt-2">
+                          <p className="flex justify-between"><span className="text-paper/65">Total</span><span className="text-lg font-bold">{rupiah(total)}</span></p>
+                          <p className="flex justify-between"><span className="text-paper/65">DP {venue.dp_percent}%</span><span className="text-lg font-bold text-lime">{rupiah(dp)}</span></p>
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="font-mono text-sm text-paper/65">Belum ada jam dipilih. Klik slot bertanda kosong di jadwal untuk mulai.</p>
+                    )}
+                  </div>
+
+                  <label className="block">
+                    <span className="mb-1.5 block font-mono text-[11px] font-bold tracking-[0.14em] text-lime uppercase">Nama pemesan</span>
+                    <input value={name} onChange={(e) => setName(e.target.value)} placeholder="cth. Rizky Pratama" autoComplete="name" className="ak-input" />
+                  </label>
+                  <label className="block">
+                    <span className="mb-1.5 block font-mono text-[11px] font-bold tracking-[0.14em] text-lime uppercase">Nomor WhatsApp</span>
+                    <input value={wa} onChange={(e) => setWa(e.target.value)} placeholder="08…" inputMode="tel" autoComplete="tel" className="ak-input" />
+                  </label>
+                  {error && <p className="ak-alert-error">{error}</p>}
+                  <button
+                    disabled={selected.hours.length === 0 || !name || !wa || createBooking.isPending}
+                    onClick={() => createBooking.mutate()}
+                    className="ak-btn ak-btn-lime w-full py-3 font-display text-base tracking-wide uppercase"
+                  >
+                    {createBooking.isPending ? 'Memproses…' : 'Booking Sekarang'}
+                  </button>
+                  <p className="text-center font-mono text-[11px] leading-relaxed text-paper/55">
+                    Setelah booking, slot ditahan {venue.hold_minutes} menit. Pelunasan bisa di venue sebelum main.
+                  </p>
+                </div>
+              )}
+            </div>
+          </aside>
+        </div>
+
+        {/* ---------- CARA BOOKING & KETENTUAN ---------- */}
+        <section className="mt-14">
+          <Reveal>
+            <SectionLabel no="03" title="Cara Booking & Ketentuan" />
+          </Reveal>
+          <div className="grid gap-8 md:grid-cols-3">
+            {[
+              {
+                no: '01',
+                title: 'Pilih jam kosong',
+                body: 'Satu booking maksimal 4 jam berurutan dalam satu hari. Slot member rutin dan slot maintenance terkunci otomatis, jadi yang kamu lihat kosong memang benar-benar kosong.',
+              },
+              {
+                no: '02',
+                title: 'Kunci dengan DP',
+                body: `Tekan Booking Sekarang, lalu transfer DP ${venue.dp_percent}% dan kirim buktinya lewat tombol WhatsApp. Slotmu ditahan ${venue.hold_minutes} menit selama menunggu DP; lewat dari itu slot dilepas lagi.`,
+              },
+              {
+                no: '03',
+                title: 'Datang & main',
+                body: 'Admin mengonfirmasi DP-mu di WhatsApp. Datang 10 menit sebelum jam main, sebutkan kode booking di meja admin, dan lunasi sisanya sebelum atau sesudah main.',
+              },
+            ].map((step, i) => (
+              <Reveal key={step.no} delay={i * 100}>
+                <div className="border-t-2 border-ink pt-4">
+                  <span className="font-mono text-4xl font-bold text-moss">{step.no}</span>
+                  <h3 className="mt-2 font-display text-lg font-extrabold tracking-wide uppercase">{step.title}</h3>
+                  <p className="mt-2 text-sm leading-relaxed text-ink/75">{step.body}</p>
+                </div>
+              </Reveal>
+            ))}
           </div>
-        )}
-      </aside>
-    </div>
+          <Reveal delay={150}>
+            <p className="mt-8 border-l-4 border-clay bg-clay/10 px-4 py-3 text-sm font-semibold text-[#8F2F12]">
+              Perlu membatalkan atau geser jadwal? Hubungi admin lewat WhatsApp sebelum jam mainmu — jangan sampai slot kosong terbuang percuma.
+            </p>
+          </Reveal>
+        </section>
+      </div>
+    </>
   )
 }
 
@@ -183,19 +452,27 @@ function AdminView({ onLogout }: { onLogout: () => void }) {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h2 className="flex items-center gap-2 text-lg font-bold"><ShieldCheck size={20} /> Panel Admin</h2>
-        <button onClick={onLogout} className="flex items-center gap-1 rounded-lg bg-neutral-200 px-3 py-2 text-sm font-semibold"><LogOut size={16} /> Keluar</button>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="flex items-center gap-2 font-display text-2xl font-extrabold tracking-wide uppercase">
+          <ShieldCheck size={24} className="text-moss" /> Panel Admin
+        </h2>
+        <button onClick={onLogout} className="ak-btn ak-btn-ghost ak-btn-sm">
+          <LogOut size={15} /> Keluar
+        </button>
       </div>
-      <nav className="flex flex-wrap gap-2">
+      <nav className="inline-flex flex-wrap overflow-hidden rounded-md border-2 border-ink bg-cream" aria-label="Menu admin">
         {([
           ['booking', 'Booking & Laporan', ClipboardList],
           ['tarif', 'Kelola Tarif', Tags],
           ['member', 'Kelola Member', Users],
           ['pengaturan', 'Pengaturan Venue', Settings],
         ] as const).map(([key, label, Icon]) => (
-          <button key={key} onClick={() => setAdminTab(key)}
-            className={`flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-semibold ${adminTab === key ? 'bg-emerald-700 text-white' : 'bg-white text-neutral-700 border border-neutral-300'}`}>
+          <button
+            key={key}
+            onClick={() => setAdminTab(key)}
+            aria-pressed={adminTab === key}
+            className={`flex items-center gap-1.5 px-4 py-2.5 font-display text-sm font-bold tracking-wide uppercase transition-colors ${adminTab === key ? 'bg-ink text-lime' : 'text-ink hover:bg-sand'}`}
+          >
             <Icon size={15} /> {label}
           </button>
         ))}
@@ -206,124 +483,194 @@ function AdminView({ onLogout }: { onLogout: () => void }) {
       {adminTab === 'pengaturan' && <SettingsView />}
 
       {adminTab === 'booking' && (<>
-      {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+      {error && <p className="ak-alert-error">{error}</p>}
 
       {report && (
-        <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          {[
-            ['Pendapatan (bulan ini)', rupiah(report.revenue)],
-            ['Booking aktif', String(report.bookings_count)],
-            ['Okupansi', `${report.occupancy_percent}% (${report.booked_hours}/${report.capacity_hours} jam)`],
-            ['Tunggakan', rupiah(report.arrears_total)],
-          ].map(([label, value]) => (
-            <div key={label} className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm">
-              <p className="text-xs text-neutral-500">{label}</p>
-              <p className="mt-1 text-lg font-bold">{value}</p>
-            </div>
-          ))}
-          <div className="col-span-2 rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm lg:col-span-4">
-            <p className="text-xs text-neutral-500">Jam terlaris: {report.peak_hours.map((p) => `${jam(p.hour)} (${p.bookings}x)`).join(' · ') || '-'}</p>
-            {report.arrears.length > 0 && (
-              <ul className="mt-2 space-y-1 text-sm">
-                {report.arrears.map((a) => (
-                  <li key={a.code} className="flex flex-wrap items-center justify-between gap-2">
-                    <span>{a.code} · {a.customer} · {a.field} · {a.date}</span>
-                    <span className="flex items-center gap-2">
-                      <strong>{rupiah(a.outstanding_amount)}</strong>
-                      <a className="text-emerald-700 underline" target="_blank" rel="noreferrer"
-                        href={`https://wa.me/${a.phone_wa}?text=${encodeURIComponent(`Halo ${a.customer}, mengingatkan sisa pembayaran booking ${a.code} sebesar ${rupiah(a.outstanding_amount)}. Terima kasih.`)}`}>Tagih via WA</a>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
+        <section className="space-y-3">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <Reveal>
+              <div className="ak-card h-full p-4">
+                <p className="ak-label">Pendapatan bulan ini</p>
+                <p className="mt-1.5 font-mono text-2xl font-bold"><CountUp value={report.revenue} format={(n) => rupiah(n)} /></p>
+              </div>
+            </Reveal>
+            <Reveal delay={70}>
+              <div className="ak-card h-full p-4">
+                <p className="ak-label">Booking aktif</p>
+                <p className="mt-1.5 font-mono text-2xl font-bold"><CountUp value={report.bookings_count} /></p>
+              </div>
+            </Reveal>
+            <Reveal delay={140}>
+              <div className="ak-card h-full p-4">
+                <p className="ak-label">Okupansi</p>
+                <p className="mt-1.5 font-mono text-2xl font-bold"><CountUp value={report.occupancy_percent} format={(n) => `${n}%`} /></p>
+                <p className="font-mono text-xs text-ink/55">{report.booked_hours}/{report.capacity_hours} jam terisi</p>
+              </div>
+            </Reveal>
+            <Reveal delay={210}>
+              <div className="ak-card h-full p-4">
+                <p className="ak-label">Tunggakan</p>
+                <p className="mt-1.5 font-mono text-2xl font-bold text-clay"><CountUp value={report.arrears_total} format={(n) => rupiah(n)} /></p>
+              </div>
+            </Reveal>
           </div>
+          <Reveal delay={120}>
+            <div className="ak-card p-4">
+              <p className="ak-label">Jam terlaris</p>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {report.peak_hours.length > 0 ? report.peak_hours.map((p) => (
+                  <span key={p.hour} className="rounded-sm border-[1.5px] border-ink bg-lime/30 px-2 py-1 font-mono text-xs font-bold">
+                    {jam(p.hour)} · {p.bookings}×
+                  </span>
+                )) : <span className="font-mono text-sm text-ink/50">Belum ada data booking.</span>}
+              </div>
+              {report.arrears.length > 0 && (
+                <ul className="mt-4 space-y-2 border-t border-dashed border-ink/30 pt-3">
+                  {report.arrears.map((a) => (
+                    <li key={a.code} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                      <span className="font-mono text-xs">{a.code} · {a.customer} · {a.field} · {a.date}</span>
+                      <span className="flex items-center gap-2">
+                        <strong className="font-mono">{rupiah(a.outstanding_amount)}</strong>
+                        <a className="ak-btn ak-btn-lime ak-btn-sm" target="_blank" rel="noreferrer"
+                          href={`https://wa.me/${a.phone_wa}?text=${encodeURIComponent(`Halo ${a.customer}, mengingatkan sisa pembayaran booking ${a.code} sebesar ${rupiah(a.outstanding_amount)}. Terima kasih.`)}`}>
+                          <MessageCircle size={13} /> Tagih via WA
+                        </a>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </Reveal>
         </section>
       )}
 
-      <section className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm">
-        <h3 className="mb-3 flex items-center gap-2 font-bold"><ClipboardList size={18} /> Daftar Booking</h3>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead><tr className="border-b text-neutral-500">
-              <th className="py-2 pr-2">Kode</th><th className="py-2 pr-2">Pemesan</th><th className="py-2 pr-2">Jadwal</th>
-              <th className="py-2 pr-2">Total / Terbayar</th><th className="py-2 pr-2">Status</th><th className="py-2">Aksi</th>
-            </tr></thead>
-            <tbody>
-              {(bookingsQuery.data?.bookings ?? []).map((b) => (
-                <tr key={b.id} className="border-b border-neutral-100">
-                  <td className="py-2 pr-2 font-mono text-xs">{b.code}</td>
-                  <td className="py-2 pr-2">{b.customer.name}<br /><span className="text-xs text-neutral-500">{b.customer.phone_wa}</span></td>
-                  <td className="py-2 pr-2">{b.field.name}<br />{b.date} {jam(b.start_hour)}–{jam(b.end_hour)}</td>
-                  <td className="py-2 pr-2">{rupiah(b.total_amount)}<br /><span className="text-xs text-neutral-500">terbayar {rupiah(b.paid_amount)}</span></td>
-                  <td className="py-2 pr-2">{BOOKING_STATUS_LABEL[b.status] ?? b.status}</td>
-                  <td className="py-2">
-                    <div className="flex flex-wrap gap-1">
-                      {b.status === 'hold' && (
-                        <button className="rounded-lg bg-emerald-700 px-2 py-1 text-xs font-semibold text-white"
-                          onClick={() => act.mutate(() => api.confirmDp(b.id))}>Konfirmasi DP</button>
-                      )}
-                      {b.outstanding_amount > 0 && ['hold', 'confirmed'].includes(b.status) && (
-                        <button className="rounded-lg bg-sky-700 px-2 py-1 text-xs font-semibold text-white"
-                          onClick={() => act.mutate(() => api.recordPayment(b.id, 'settlement', b.outstanding_amount))}>Lunasi</button>
-                      )}
-                      {!['cancelled', 'expired'].includes(b.status) && (
-                        <button className="rounded-lg bg-red-100 px-2 py-1 text-xs font-semibold text-red-800"
-                          onClick={() => act.mutate(() => api.cancelBooking(b.id))}>Batalkan</button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+      <Reveal>
+        <section className="ak-card p-4 sm:p-5">
+          <h3 className="mb-3 flex items-center gap-2 font-display text-lg font-extrabold tracking-wide uppercase"><ClipboardList size={19} className="text-moss" /> Daftar Booking</h3>
+          <div className="overflow-x-auto">
+            <table className="ak-table">
+              <thead><tr>
+                <th>Kode</th><th>Pemesan</th><th>Jadwal</th>
+                <th>Total / Terbayar</th><th>Status</th><th>Aksi</th>
+              </tr></thead>
+              <tbody>
+                {(bookingsQuery.data?.bookings ?? []).map((b) => (
+                  <tr key={b.id}>
+                    <td className="font-mono text-xs font-bold whitespace-nowrap">{b.code}</td>
+                    <td>{b.customer.name}<br /><span className="font-mono text-xs text-ink/55">{b.customer.phone_wa}</span></td>
+                    <td>{b.field.name}<br /><span className="font-mono text-xs">{b.date} {jam(b.start_hour)}–{jam(b.end_hour)}</span></td>
+                    <td className="font-mono text-xs">{rupiah(b.total_amount)}<br /><span className="text-ink/55">terbayar {rupiah(b.paid_amount)}</span></td>
+                    <td>
+                      <span className={`inline-block rounded-sm border-[1.5px] px-2 py-0.5 text-xs font-bold whitespace-nowrap ${BOOKING_STATUS_CLASS[b.status] ?? 'border-ink/30 bg-sand'}`}>
+                        {BOOKING_STATUS_LABEL[b.status] ?? b.status}
+                      </span>
+                    </td>
+                    <td>
+                      <div className="flex flex-wrap gap-1.5">
+                        {b.status === 'hold' && (
+                          <button className="ak-btn ak-btn-primary ak-btn-sm"
+                            onClick={() => act.mutate(() => api.confirmDp(b.id))}>Konfirmasi DP</button>
+                        )}
+                        {b.outstanding_amount > 0 && ['hold', 'confirmed'].includes(b.status) && (
+                          <button className="ak-btn ak-btn-teal ak-btn-sm"
+                            onClick={() => act.mutate(() => api.recordPayment(b.id, 'settlement', b.outstanding_amount))}>Lunasi</button>
+                        )}
+                        {!['cancelled', 'expired'].includes(b.status) && (
+                          <button className="ak-btn ak-btn-danger ak-btn-sm"
+                            onClick={() => act.mutate(() => api.cancelBooking(b.id))}>Batalkan</button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {(bookingsQuery.data?.bookings ?? []).length === 0 && (
+              <p className="py-4 text-sm text-ink/60">Belum ada booking tercatat.</p>
+            )}
+          </div>
+        </section>
+      </Reveal>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <section className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm">
-          <h3 className="mb-3 flex items-center gap-2 font-bold"><Wrench size={18} /> Kunci Slot (Maintenance)</h3>
-          <div className="grid grid-cols-2 gap-2 text-sm">
-            <select className="rounded-lg border border-neutral-300 px-2 py-2" value={blockForm.field_id || fields[0]?.id || 0}
-              onChange={(e) => setBlockForm({ ...blockForm, field_id: Number(e.target.value) })}>
-              {fields.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
-            </select>
-            <input type="date" className="rounded-lg border border-neutral-300 px-2 py-2" value={blockForm.date}
-              onChange={(e) => setBlockForm({ ...blockForm, date: e.target.value })} />
-            <input type="number" min={0} max={23} className="rounded-lg border border-neutral-300 px-2 py-2" value={blockForm.start_hour}
-              onChange={(e) => setBlockForm({ ...blockForm, start_hour: Number(e.target.value) })} />
-            <input type="number" min={1} max={24} className="rounded-lg border border-neutral-300 px-2 py-2" value={blockForm.end_hour}
-              onChange={(e) => setBlockForm({ ...blockForm, end_hour: Number(e.target.value) })} />
-          </div>
-          <button className="mt-3 flex items-center gap-1 rounded-lg bg-neutral-800 px-3 py-2 text-sm font-semibold text-white"
-            onClick={() => act.mutate(() => api.createBlock({ ...blockForm, field_id: blockForm.field_id || fields[0]?.id || 0, reason: 'maintenance' }))}>
-            <Lock size={14} /> Kunci Slot
-          </button>
-        </section>
+        <Reveal>
+          <section className="ak-card h-full p-4 sm:p-5">
+            <h3 className="mb-3 flex items-center gap-2 font-display text-lg font-extrabold tracking-wide uppercase"><Wrench size={18} className="text-moss" /> Kunci Slot (Maintenance)</h3>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="flex flex-col gap-1">
+                <span className="ak-label">Lapangan</span>
+                <select className="ak-input" value={blockForm.field_id || fields[0]?.id || 0}
+                  onChange={(e) => setBlockForm({ ...blockForm, field_id: Number(e.target.value) })}>
+                  {fields.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="ak-label">Tanggal</span>
+                <input type="date" className="ak-input" value={blockForm.date}
+                  onChange={(e) => setBlockForm({ ...blockForm, date: e.target.value })} />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="ak-label">Jam mulai</span>
+                <input type="number" min={0} max={23} className="ak-input" value={blockForm.start_hour}
+                  onChange={(e) => setBlockForm({ ...blockForm, start_hour: Number(e.target.value) })} />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="ak-label">Jam selesai</span>
+                <input type="number" min={1} max={24} className="ak-input" value={blockForm.end_hour}
+                  onChange={(e) => setBlockForm({ ...blockForm, end_hour: Number(e.target.value) })} />
+              </label>
+            </div>
+            <button className="ak-btn ak-btn-ink mt-3"
+              onClick={() => act.mutate(() => api.createBlock({ ...blockForm, field_id: blockForm.field_id || fields[0]?.id || 0, reason: 'maintenance' }))}>
+              <Lock size={14} /> Kunci Slot
+            </button>
+          </section>
+        </Reveal>
 
-        <section className="rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm">
-          <h3 className="mb-3 font-bold">Booking Manual</h3>
-          <div className="grid grid-cols-2 gap-2 text-sm">
-            <select className="rounded-lg border border-neutral-300 px-2 py-2" value={manualForm.field_id || fields[0]?.id || 0}
-              onChange={(e) => setManualForm({ ...manualForm, field_id: Number(e.target.value) })}>
-              {fields.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
-            </select>
-            <input type="date" className="rounded-lg border border-neutral-300 px-2 py-2" value={manualForm.date}
-              onChange={(e) => setManualForm({ ...manualForm, date: e.target.value })} />
-            <input placeholder="Nama pemesan" className="rounded-lg border border-neutral-300 px-2 py-2" value={manualForm.customer_name}
-              onChange={(e) => setManualForm({ ...manualForm, customer_name: e.target.value })} />
-            <input placeholder="WA (08…)" className="rounded-lg border border-neutral-300 px-2 py-2" value={manualForm.customer_wa}
-              onChange={(e) => setManualForm({ ...manualForm, customer_wa: e.target.value })} />
-            <input type="number" min={0} max={23} className="rounded-lg border border-neutral-300 px-2 py-2" value={manualForm.start_hour}
-              onChange={(e) => setManualForm({ ...manualForm, start_hour: Number(e.target.value) })} />
-            <input type="number" min={1} max={24} className="rounded-lg border border-neutral-300 px-2 py-2" value={manualForm.end_hour}
-              onChange={(e) => setManualForm({ ...manualForm, end_hour: Number(e.target.value) })} />
-          </div>
-          <button className="mt-3 rounded-lg bg-emerald-700 px-3 py-2 text-sm font-semibold text-white"
-            onClick={() => act.mutate(() => api.manualBooking({ ...manualForm, field_id: manualForm.field_id || fields[0]?.id || 0 }))}>
-            Tambah Booking
-          </button>
-        </section>
+        <Reveal delay={80}>
+          <section className="ak-card h-full p-4 sm:p-5">
+            <h3 className="mb-3 flex items-center gap-2 font-display text-lg font-extrabold tracking-wide uppercase"><CalendarDays size={18} className="text-moss" /> Booking Manual</h3>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="flex flex-col gap-1">
+                <span className="ak-label">Lapangan</span>
+                <select className="ak-input" value={manualForm.field_id || fields[0]?.id || 0}
+                  onChange={(e) => setManualForm({ ...manualForm, field_id: Number(e.target.value) })}>
+                  {fields.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="ak-label">Tanggal</span>
+                <input type="date" className="ak-input" value={manualForm.date}
+                  onChange={(e) => setManualForm({ ...manualForm, date: e.target.value })} />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="ak-label">Nama pemesan</span>
+                <input placeholder="cth. Rizky Pratama" className="ak-input" value={manualForm.customer_name}
+                  onChange={(e) => setManualForm({ ...manualForm, customer_name: e.target.value })} />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="ak-label">WhatsApp</span>
+                <input placeholder="08…" className="ak-input" value={manualForm.customer_wa}
+                  onChange={(e) => setManualForm({ ...manualForm, customer_wa: e.target.value })} />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="ak-label">Jam mulai</span>
+                <input type="number" min={0} max={23} className="ak-input" value={manualForm.start_hour}
+                  onChange={(e) => setManualForm({ ...manualForm, start_hour: Number(e.target.value) })} />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="ak-label">Jam selesai</span>
+                <input type="number" min={1} max={24} className="ak-input" value={manualForm.end_hour}
+                  onChange={(e) => setManualForm({ ...manualForm, end_hour: Number(e.target.value) })} />
+              </label>
+            </div>
+            <button className="ak-btn ak-btn-primary mt-3"
+              onClick={() => act.mutate(() => api.manualBooking({ ...manualForm, field_id: manualForm.field_id || fields[0]?.id || 0 }))}>
+              Tambah Booking
+            </button>
+          </section>
+        </Reveal>
       </div>
       </>)}
     </div>
@@ -351,40 +698,108 @@ export default function App() {
     onSettled: () => { queryClient.clear() },
   })
 
+  const venueName = venueQuery.data?.venue.name ?? 'ArenaKu'
+  const waDigits = (venueQuery.data?.venue.whatsapp_admin ?? '').replace(/\D/g, '')
+
   return (
-    <div className="mx-auto max-w-6xl px-4 py-6">
-      <header className="mb-6 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-extrabold text-emerald-900">{venueQuery.data?.venue.name ?? 'ArenaKu'}</h1>
-          <p className="text-sm text-neutral-600">Jadwal lapangan real-time — pilih jam kosong, booking, lalu kirim bukti DP via WhatsApp.</p>
+    <div className="grain min-h-screen font-sans text-ink">
+      {/* ---------- TOPBAR ---------- */}
+      <header className="sticky top-0 z-40 border-b-2 border-ink bg-ink text-paper">
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4">
+          <button onClick={() => setTab('public')} className="flex items-center gap-2.5 text-left" aria-label="Ke halaman jadwal">
+            <span className="flex h-8 w-8 items-center justify-center rounded-sm bg-lime font-display text-lg font-black text-ink" aria-hidden="true">A</span>
+            <span className="font-display text-lg leading-none font-black tracking-wide uppercase">
+              {venueName}
+              <span className="mt-0.5 block font-mono text-[9px] font-bold tracking-[0.22em] text-lime">Booking Lapangan Futsal</span>
+            </span>
+          </button>
+          <nav className="inline-flex overflow-hidden rounded-md border border-paper/35" aria-label="Navigasi utama">
+            <button
+              onClick={() => setTab('public')}
+              aria-pressed={tab === 'public'}
+              className={`flex items-center gap-1.5 px-3.5 py-2 font-display text-sm font-bold tracking-wide uppercase transition-colors ${tab === 'public' ? 'bg-lime text-ink' : 'text-paper/80 hover:text-paper'}`}
+            >
+              <CalendarDays size={15} /> <span className="hidden sm:inline">Jadwal & Booking</span><span className="sm:hidden">Jadwal</span>
+            </button>
+            <button
+              onClick={() => setTab('admin')}
+              aria-pressed={tab === 'admin'}
+              className={`flex items-center gap-1.5 px-3.5 py-2 font-display text-sm font-bold tracking-wide uppercase transition-colors ${tab === 'admin' ? 'bg-lime text-ink' : 'text-paper/80 hover:text-paper'}`}
+            >
+              <ShieldCheck size={15} /> Admin
+            </button>
+          </nav>
         </div>
-        <nav className="flex gap-2">
-          <button onClick={() => setTab('public')} className={`rounded-full px-4 py-2 text-sm font-semibold ${tab === 'public' ? 'bg-emerald-700 text-white' : 'bg-white text-neutral-700 border border-neutral-300'}`}>Jadwal & Booking</button>
-          <button onClick={() => setTab('admin')} className={`rounded-full px-4 py-2 text-sm font-semibold ${tab === 'admin' ? 'bg-emerald-700 text-white' : 'bg-white text-neutral-700 border border-neutral-300'}`}>Admin</button>
-        </nav>
       </header>
 
-      {tab === 'public' && <PublicView />}
-      {tab === 'admin' && (adminUser ? (
-        <AdminView onLogout={() => logout.mutate()} />
-      ) : meQuery.isLoading ? (
-        <p className="py-10 text-center text-sm text-neutral-500">Memeriksa sesi…</p>
-      ) : (
-        <form className="mx-auto max-w-sm space-y-3 rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm"
-          onSubmit={(e) => { e.preventDefault(); login.mutate() }}>
-          <h2 className="text-lg font-bold">Masuk Admin</h2>
-          <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" className="w-full rounded-xl border border-neutral-300 px-3 py-2.5 text-sm" />
-          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Kata sandi" className="w-full rounded-xl border border-neutral-300 px-3 py-2.5 text-sm" />
-          {loginError && <p className="rounded-lg bg-red-50 p-2 text-sm text-red-700">{loginError}</p>}
-          <button className="w-full rounded-xl bg-emerald-700 px-4 py-3 font-semibold text-white" disabled={login.isPending}>
-            {login.isPending ? 'Memproses…' : 'Masuk'}
-          </button>
-          <p className="text-xs text-neutral-500">Demo lokal: admin@arenaku.test / password</p>
-        </form>
-      ))}
+      <main>
+        {tab === 'public' && <PublicView />}
+        {tab === 'admin' && (
+          <div className="mx-auto max-w-6xl px-4 py-8">
+            {adminUser ? (
+              <AdminView onLogout={() => logout.mutate()} />
+            ) : meQuery.isLoading ? (
+              <p className="py-10 text-center font-mono text-sm text-ink/60">Memeriksa sesi…</p>
+            ) : (
+              <form
+                className="ak-card animate-rise mx-auto grid max-w-3xl overflow-hidden md:grid-cols-2"
+                onSubmit={(e) => { e.preventDefault(); login.mutate() }}
+              >
+                <div className="relative hidden min-h-72 md:block">
+                  <img src={ballImage} alt="" className="absolute inset-0 h-full w-full object-cover" />
+                  <div className="absolute inset-0 bg-ink/45" aria-hidden="true" />
+                  <PitchLines className="absolute inset-0 h-full w-full text-paper/25" />
+                  <div className="absolute bottom-5 left-5 text-paper">
+                    <p className="font-display text-3xl leading-none font-black tracking-wide uppercase">{venueName}</p>
+                    <p className="mt-1 font-mono text-[10px] font-bold tracking-[0.22em] text-lime uppercase">Panel Admin</p>
+                  </div>
+                </div>
+                <div className="space-y-3.5 p-6">
+                  <h2 className="font-display text-2xl font-extrabold tracking-wide uppercase">Masuk Admin</h2>
+                  <p className="text-sm text-ink/70">Kelola booking, tarif, member rutin, dan pengaturan venue dari satu panel.</p>
+                  <label className="block">
+                    <span className="ak-label mb-1.5 block">Email</span>
+                    <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" autoComplete="username" className="ak-input" />
+                  </label>
+                  <label className="block">
+                    <span className="ak-label mb-1.5 block">Kata sandi</span>
+                    <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Kata sandi" autoComplete="current-password" className="ak-input" />
+                  </label>
+                  {loginError && <p className="ak-alert-error">{loginError}</p>}
+                  <button className="ak-btn ak-btn-ink w-full py-3 font-display tracking-wide uppercase" disabled={login.isPending}>
+                    {login.isPending ? 'Memproses…' : 'Masuk'}
+                  </button>
+                  <p className="font-mono text-[11px] text-ink/50">Demo lokal: admin@arenaku.test / password</p>
+                </div>
+              </form>
+            )}
+          </div>
+        )}
+      </main>
 
-      <footer className="mt-8 text-center text-xs text-neutral-500">
-        ArenaKu — sistem booking lapangan. Data demo; ganti nama venue, tarif, dan nomor WhatsApp lewat pengaturan admin.
+      {/* ---------- FOOTER ---------- */}
+      <footer className="mt-4 border-t-2 border-ink bg-ink text-paper">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-start justify-between gap-6 px-4 py-8">
+          <div>
+            <p className="font-display text-xl font-black tracking-wide uppercase">{venueName}</p>
+            {venueQuery.data?.venue.address && (
+              <p className="mt-1.5 flex items-center gap-1.5 text-sm text-paper/70">
+                <MapPin size={14} className="text-lime" /> {venueQuery.data.venue.address}
+              </p>
+            )}
+            <p className="mt-1 font-mono text-xs text-paper/50">Jadwal real-time · DP via WhatsApp · Member rutin terkunci otomatis</p>
+          </div>
+          {waDigits && (
+            <a href={`https://wa.me/${waDigits}`} target="_blank" rel="noreferrer" className="ak-btn ak-btn-lime">
+              <MessageCircle size={16} /> Chat Admin
+            </a>
+          )}
+        </div>
+        <div className="border-t border-paper/15">
+          <p className="mx-auto max-w-6xl px-4 py-3 font-mono text-[11px] text-paper/45">
+            ArenaKu — sistem booking lapangan. Data demo; nama venue, tarif, dan nomor WhatsApp diganti lewat pengaturan admin.
+          </p>
+        </div>
       </footer>
     </div>
   )

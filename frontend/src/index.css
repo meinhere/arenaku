@@ -1,7 +1,318 @@
 @import "tailwindcss";
 
+/* ============================================================
+   ArenaKu design system — "night pitch"
+   Lapangan futsal malam hari: tinta hijau gelap, garis kapur
+   paper, aksen lime lampu lapangan. Border tegas, hard shadow,
+   radius kecil. Tanpa gradien ungu/biru, tanpa glassmorphism.
+   ============================================================ */
+
+@theme {
+  --color-ink: #0b1512;
+  --color-pine: #10301f;
+  --color-moss: #1e4d2e;
+  --color-lime: #c8f04b;
+  --color-paper: #f3efe4;
+  --color-sand: #e7dfc9;
+  --color-cream: #fcf9f0;
+  --color-clay: #e4572e;
+  --color-amber: #e9a13b;
+  --color-teal: #2e7d8c;
+
+  --font-display: "Archivo", "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --animate-marquee: marquee 32s linear infinite;
+  --animate-slot-pop: slot-pop 0.28s cubic-bezier(0.22, 1.4, 0.36, 1);
+  --animate-rise: rise 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes marquee {
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes slot-pop {
+  0% {
+    transform: scale(0.9);
+  }
+  55% {
+    transform: scale(1.07);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes shimmer {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
 body {
-  font-family: "Plus Jakarta Sans", system-ui, sans-serif;
-  background: #f6f7f4;
-  color: #16211a;
+  font-family: var(--font-sans);
+  background: var(--color-paper);
+  color: var(--color-ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: var(--color-lime);
+  color: var(--color-ink);
+}
+
+/* Fokus keyboard selalu terlihat: ring lime di atas permukaan apa pun */
+:where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 3px solid var(--color-lime);
+  outline-offset: 2px;
+}
+
+/* Tekstur grain halus di atas latar paper */
+.grain {
+  background-color: var(--color-paper);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.045'/%3E%3C/svg%3E");
+}
+
+/* Slot maintenance: pola garis diagonal abu-sand */
+.slot-maintenance {
+  background-image: repeating-linear-gradient(
+    45deg,
+    #e7dfc9 0 8px,
+    #d8cdab 8px 16px
+  );
+}
+
+/* Reveal saat scroll (komponen Reveal di ui.tsx menambahkan .is-visible) */
+.reveal {
+  opacity: 0;
+  transform: translateY(16px);
+  transition:
+    opacity 0.6s ease,
+    transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.reveal.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Marquee ticker */
+.marquee-track {
+  display: flex;
+  width: max-content;
+  animation: marquee 32s linear infinite;
+}
+.marquee-track:hover {
+  animation-play-state: paused;
+}
+
+/* Skeleton shimmer */
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  background: var(--color-sand);
+}
+.skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.55),
+    transparent
+  );
+  transform: translateX(-100%);
+  animation: shimmer 1.4s infinite;
+}
+
+/* ---------- Komponen bersama ---------- */
+
+.ak-card {
+  background: var(--color-cream);
+  border: 2px solid var(--color-ink);
+  border-radius: 0.5rem;
+  box-shadow: 5px 5px 0 var(--color-ink);
+}
+
+.ak-input {
+  width: 100%;
+  border: 1.5px solid var(--color-ink);
+  border-radius: 0.375rem;
+  background: #fff;
+  padding: 0.55rem 0.65rem;
+  font-size: 0.875rem;
+  color: var(--color-ink);
+  transition: box-shadow 0.15s ease;
+}
+.ak-input::placeholder {
+  color: color-mix(in srgb, var(--color-ink) 42%, transparent);
+}
+.ak-input:focus {
+  outline: 3px solid var(--color-lime);
+  outline-offset: 1px;
+}
+
+.ak-label {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--color-ink) 58%, transparent);
+}
+
+.ak-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  border: 2px solid var(--color-ink);
+  border-radius: 0.375rem;
+  padding: 0.55rem 1rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+  box-shadow: 3px 3px 0 var(--color-ink);
+  transition:
+    transform 0.12s ease,
+    box-shadow 0.12s ease,
+    background-color 0.15s ease;
+  cursor: pointer;
+}
+.ak-btn:hover:not(:disabled) {
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0 var(--color-ink);
+}
+.ak-btn:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 var(--color-ink);
+}
+.ak-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  box-shadow: 2px 2px 0 var(--color-ink);
+}
+.ak-btn-sm {
+  padding: 0.3rem 0.6rem;
+  font-size: 0.75rem;
+  box-shadow: 2px 2px 0 var(--color-ink);
+}
+.ak-btn-primary {
+  background: var(--color-moss);
+  color: var(--color-paper);
+}
+.ak-btn-primary:hover:not(:disabled) {
+  background: var(--color-pine);
+}
+.ak-btn-lime {
+  background: var(--color-lime);
+  color: var(--color-ink);
+}
+.ak-btn-ink {
+  background: var(--color-ink);
+  color: var(--color-lime);
+}
+.ak-btn-teal {
+  background: var(--color-teal);
+  color: #fff;
+}
+.ak-btn-ghost {
+  background: var(--color-cream);
+  color: var(--color-ink);
+}
+.ak-btn-danger {
+  background: color-mix(in srgb, var(--color-clay) 14%, #fff);
+  border-color: var(--color-clay);
+  color: #9c3312;
+  box-shadow: 2px 2px 0 var(--color-clay);
+}
+.ak-btn-danger:hover:not(:disabled) {
+  background: var(--color-clay);
+  color: #fff;
+  box-shadow: 3px 3px 0 var(--color-clay);
+}
+
+.ak-alert-error {
+  border: 1.5px solid var(--color-clay);
+  background: color-mix(in srgb, var(--color-clay) 12%, #fff);
+  color: #8f2f12;
+  border-radius: 0.375rem;
+  padding: 0.7rem 0.85rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.ak-alert-ok {
+  border: 1.5px solid var(--color-moss);
+  background: color-mix(in srgb, var(--color-lime) 26%, #fff);
+  color: var(--color-pine);
+  border-radius: 0.375rem;
+  padding: 0.7rem 0.85rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.ak-table {
+  width: 100%;
+  text-align: left;
+  font-size: 0.875rem;
+  border-collapse: collapse;
+}
+.ak-table thead th {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--color-ink) 58%, transparent);
+  border-bottom: 2px solid var(--color-ink);
+  padding: 0.5rem 0.5rem 0.5rem 0;
+  white-space: nowrap;
+}
+.ak-table tbody td {
+  padding: 0.6rem 0.5rem 0.6rem 0;
+  border-bottom: 1px solid var(--color-sand);
+  vertical-align: top;
+}
+.ak-table tbody tr:nth-child(even) {
+  background: color-mix(in srgb, var(--color-sand) 34%, transparent);
+}
+.ak-table tbody tr:hover {
+  background: color-mix(in srgb, var(--color-lime) 16%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  .reveal {
+    opacity: 1;
+    transform: none;
+  }
+  .marquee-track {
+    animation: none;
+  }
 }
