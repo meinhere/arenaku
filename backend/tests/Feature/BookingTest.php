@@ -184,9 +184,16 @@ class BookingTest extends TestCase
     public function test_login_admin_dan_endpoint_terproteksi(): void
     {
         $this->getJson('/api/admin/bookings')->assertUnauthorized();
-        $token = $this->postJson('/api/admin/login', ['email' => 'admin@arenaku.test', 'password' => 'password'])
-            ->assertOk()->json('token');
-        $this->withHeader('Authorization', 'Bearer '.$token)->getJson('/api/admin/bookings')->assertOk();
+        // Login menerbitkan token sebagai cookie httpOnly, bukan di body JSON.
+        $login = $this->postJson('/api/admin/login', ['email' => 'admin@arenaku.test', 'password' => 'password'])
+            ->assertOk()->assertJsonPath('user.email', 'admin@arenaku.test');
+        $this->assertNull($login->json('token'));
+        $cookie = collect($login->headers->getCookies())->firstWhere(fn ($c) => $c->getName() === 'arenaku_token');
+        $this->assertNotNull($cookie);
+        $this->assertTrue($cookie->isHttpOnly());
+        // Cookie tersebut memberi akses ke endpoint admin.
+        $this->withCredentials()->withUnencryptedCookies(['arenaku_token' => $cookie->getValue()])
+            ->getJson('/api/admin/bookings')->assertOk();
         $this->postJson('/api/admin/login', ['email' => 'admin@arenaku.test', 'password' => 'salah'])->assertUnauthorized();
     }
 

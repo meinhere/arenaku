@@ -29,9 +29,9 @@ function coverageGaps(field: AdminField, dayType: string): string[] {
   return gaps
 }
 
-export default function TarifView({ token }: { token: string }) {
+export default function TarifView() {
   const queryClient = useQueryClient()
-  const fieldsQuery = useQuery({ queryKey: ['admin-fields'], queryFn: () => api.adminFields(token) })
+  const fieldsQuery = useQuery({ queryKey: ['admin-fields'], queryFn: () => api.adminFields() })
   const fields = fieldsQuery.data?.fields ?? []
 
   const [form, setForm] = useState<RuleForm>({ field_id: 0, day_type: 'weekday', start_hour: 16, end_hour: 23, price_per_hour: '130000' })
@@ -54,8 +54,8 @@ export default function TarifView({ token }: { token: string }) {
         price_per_hour: Number(form.price_per_hour),
       }
       return editingId !== null
-        ? api.updatePriceRule(token, editingId, payload)
-        : api.createPriceRule(token, form.field_id || fields[0]?.id || 0, payload)
+        ? api.updatePriceRule(editingId, payload)
+        : api.createPriceRule(form.field_id || fields[0]?.id || 0, payload)
     },
     onSuccess: () => {
       setError('')
@@ -67,7 +67,7 @@ export default function TarifView({ token }: { token: string }) {
   })
 
   const remove = useMutation({
-    mutationFn: (id: number) => api.deletePriceRule(token, id),
+    mutationFn: (id: number) => api.deletePriceRule(id),
     onSuccess: () => { setError(''); setNotice('Aturan tarif dihapus.'); if (editingId !== null) setEditingId(null); invalidate() },
     onError: (e: Error) => { setNotice(''); setError(e.message) },
   })

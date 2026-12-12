@@ -19,4 +19,11 @@ class PhoneNumber
         // 62 + 9..13 digit, digit setelah 62 harus 8 (nomor seluler Indonesia)
         return (bool) preg_match('/^628\d{8,12}$/', $n);
     }
+    /** Samarkan nomor untuk respons publik: 62812*****890. */
+    public static function mask(?string $raw): string
+    {
+        $n = self::normalize($raw) ?? '';
+        if (strlen($n) <= 8) return '***';
+        return substr($n, 0, 5).str_repeat('*', strlen($n) - 8).substr($n, -3);
+    }
 }

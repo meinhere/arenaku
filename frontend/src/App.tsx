@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CalendarDays, CheckCircle2, ClipboardList, Lock, LogOut, MessageCircle, Settings, ShieldCheck, Tags, Users, Wrench } from 'lucide-react'
-import { api, jam, rupiah, type Booking, type ScheduleDay } from './api'
+import { api, jam, rupiah, type PublicBooking, type ScheduleDay } from './api'
 import TarifView from './admin/TarifView'
 import MemberView from './admin/MemberView'
 import SettingsView from './admin/SettingsView'
@@ -36,7 +36,7 @@ function PublicView() {
   const [selected, setSelected] = useState<{ date: string; hours: number[] }>({ date: '', hours: [] })
   const [name, setName] = useState('')
   const [wa, setWa] = useState('')
-  const [result, setResult] = useState<{ booking: Booking; whatsapp_url: string } | null>(null)
+  const [result, setResult] = useState<{ booking: PublicBooking; whatsapp_url: string } | null>(null)
   const [error, setError] = useState('')
 
   const days: ScheduleDay[] = scheduleQuery.data?.days ?? []
@@ -158,11 +158,11 @@ function PublicView() {
 
 type AdminTab = 'booking' | 'tarif' | 'member' | 'pengaturan'
 
-function AdminView({ token, onLogout }: { token: string; onLogout: () => void }) {
+function AdminView({ onLogout }: { onLogout: () => void }) {
   const [adminTab, setAdminTab] = useState<AdminTab>('booking')
   const queryClient = useQueryClient()
-  const bookingsQuery = useQuery({ queryKey: ['admin-bookings'], queryFn: () => api.adminBookings(token) })
-  const reportQuery = useQuery({ queryKey: ['report'], queryFn: () => api.report(token) })
+  const bookingsQuery = useQuery({ queryKey: ['admin-bookings'], queryFn: () => api.adminBookings() })
+  const reportQuery = useQuery({ queryKey: ['report'], queryFn: () => api.report() })
   const venueQuery = useQuery({ queryKey: ['venue'], queryFn: api.venue })
   const [error, setError] = useState('')
   const [blockForm, setBlockForm] = useState({ field_id: 0, date: '', start_hour: 8, end_hour: 10 })
@@ -201,9 +201,9 @@ function AdminView({ token, onLogout }: { token: string; onLogout: () => void })
         ))}
       </nav>
 
-      {adminTab === 'tarif' && <TarifView token={token} />}
-      {adminTab === 'member' && <MemberView token={token} />}
-      {adminTab === 'pengaturan' && <SettingsView token={token} />}
+      {adminTab === 'tarif' && <TarifView />}
+      {adminTab === 'member' && <MemberView />}
+      {adminTab === 'pengaturan' && <SettingsView />}
 
       {adminTab === 'booking' && (<>
       {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
@@ -261,15 +261,15 @@ function AdminView({ token, onLogout }: { token: string; onLogout: () => void })
                     <div className="flex flex-wrap gap-1">
                       {b.status === 'hold' && (
                         <button className="rounded-lg bg-emerald-700 px-2 py-1 text-xs font-semibold text-white"
-                          onClick={() => act.mutate(() => api.confirmDp(token, b.id))}>Konfirmasi DP</button>
+                          onClick={() => act.mutate(() => api.confirmDp(b.id))}>Konfirmasi DP</button>
                       )}
                       {b.outstanding_amount > 0 && ['hold', 'confirmed'].includes(b.status) && (
                         <button className="rounded-lg bg-sky-700 px-2 py-1 text-xs font-semibold text-white"
-                          onClick={() => act.mutate(() => api.recordPayment(token, b.id, 'settlement', b.outstanding_amount))}>Lunasi</button>
+                          onClick={() => act.mutate(() => api.recordPayment(b.id, 'settlement', b.outstanding_amount))}>Lunasi</button>
                       )}
                       {!['cancelled', 'expired'].includes(b.status) && (
                         <button className="rounded-lg bg-red-100 px-2 py-1 text-xs font-semibold text-red-800"
-                          onClick={() => act.mutate(() => api.cancelBooking(token, b.id))}>Batalkan</button>
+                          onClick={() => act.mutate(() => api.cancelBooking(b.id))}>Batalkan</button>
                       )}
                     </div>
                   </td>
@@ -296,7 +296,7 @@ function AdminView({ token, onLogout }: { token: string; onLogout: () => void })
               onChange={(e) => setBlockForm({ ...blockForm, end_hour: Number(e.target.value) })} />
           </div>
           <button className="mt-3 flex items-center gap-1 rounded-lg bg-neutral-800 px-3 py-2 text-sm font-semibold text-white"
-            onClick={() => act.mutate(() => api.createBlock(token, { ...blockForm, field_id: blockForm.field_id || fields[0]?.id || 0, reason: 'maintenance' }))}>
+            onClick={() => act.mutate(() => api.createBlock({ ...blockForm, field_id: blockForm.field_id || fields[0]?.id || 0, reason: 'maintenance' }))}>
             <Lock size={14} /> Kunci Slot
           </button>
         </section>
@@ -320,7 +320,7 @@ function AdminView({ token, onLogout }: { token: string; onLogout: () => void })
               onChange={(e) => setManualForm({ ...manualForm, end_hour: Number(e.target.value) })} />
           </div>
           <button className="mt-3 rounded-lg bg-emerald-700 px-3 py-2 text-sm font-semibold text-white"
-            onClick={() => act.mutate(() => api.manualBooking(token, { ...manualForm, field_id: manualForm.field_id || fields[0]?.id || 0 }))}>
+            onClick={() => act.mutate(() => api.manualBooking({ ...manualForm, field_id: manualForm.field_id || fields[0]?.id || 0 }))}>
             Tambah Booking
           </button>
         </section>
@@ -332,16 +332,23 @@ function AdminView({ token, onLogout }: { token: string; onLogout: () => void })
 
 export default function App() {
   const [tab, setTab] = useState<'public' | 'admin'>('public')
-  const [token, setToken] = useState<string | null>(() => localStorage.getItem('arenaku_token'))
   const [email, setEmail] = useState('admin@arenaku.test')
   const [password, setPassword] = useState('')
   const [loginError, setLoginError] = useState('')
+  const queryClient = useQueryClient()
   const venueQuery = useQuery({ queryKey: ['venue'], queryFn: api.venue })
+  // Sesi admin hidup di cookie httpOnly; status login dicek ke server.
+  const meQuery = useQuery({ queryKey: ['me'], queryFn: api.me, retry: false })
+  const adminUser = meQuery.data?.user ?? null
 
   const login = useMutation({
     mutationFn: () => api.login(email, password),
-    onSuccess: (data) => { localStorage.setItem('arenaku_token', data.token); setToken(data.token); setLoginError('') },
+    onSuccess: () => { setLoginError(''); setPassword(''); queryClient.invalidateQueries({ queryKey: ['me'] }) },
     onError: (e: Error) => setLoginError(e.message),
+  })
+  const logout = useMutation({
+    mutationFn: () => api.logout(),
+    onSettled: () => { queryClient.clear() },
   })
 
   return (
@@ -358,8 +365,10 @@ export default function App() {
       </header>
 
       {tab === 'public' && <PublicView />}
-      {tab === 'admin' && (token ? (
-        <AdminView token={token} onLogout={() => { localStorage.removeItem('arenaku_token'); setToken(null) }} />
+      {tab === 'admin' && (adminUser ? (
+        <AdminView onLogout={() => logout.mutate()} />
+      ) : meQuery.isLoading ? (
+        <p className="py-10 text-center text-sm text-neutral-500">Memeriksa sesi…</p>
       ) : (
         <form className="mx-auto max-w-sm space-y-3 rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm"
           onSubmit={(e) => { e.preventDefault(); login.mutate() }}>

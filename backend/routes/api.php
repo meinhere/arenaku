@@ -16,12 +16,12 @@ use Illuminate\Support\Facades\Route;
 // ---- Publik ----
 Route::get('/venue', [VenueController::class, 'show']);
 Route::get('/schedule', [ScheduleController::class, 'index']);
-Route::post('/bookings', [BookingController::class, 'store']);
-Route::get('/bookings/{code}', [BookingController::class, 'show']);
+Route::middleware('throttle:booking-create')->post('/bookings', [BookingController::class, 'store']);
+Route::middleware('throttle:booking-lookup')->get('/bookings/{code}', [BookingController::class, 'show']);
 
 // ---- Admin ----
-Route::post('/admin/login', [AuthController::class, 'login']);
-Route::middleware('auth:sanctum')->prefix('admin')->group(function () {
+Route::middleware('throttle:login')->post('/admin/login', [AuthController::class, 'login']);
+Route::middleware(['auth:sanctum', 'throttle:admin'])->prefix('admin')->group(function () {
     Route::post('/logout', [AuthController::class, 'logout']);
     Route::get('/me', [AuthController::class, 'me']);
 

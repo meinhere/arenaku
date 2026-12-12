@@ -16,7 +16,6 @@ use App\Services\PricingService;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Str;
 
 /**
  * Data demo lokal (brand dummy ArenaKu). Semua tanggal relatif terhadap hari ini
@@ -26,6 +25,19 @@ class DemoSeeder extends Seeder
 {
     public function run(): void
     {
+        // Penjaga produksi: data demo (termasuk password admin default) tidak boleh
+        // terpasang diam-diam di server klien. Di produksi wajib isi ADMIN_PASSWORD
+        // dengan kata sandi kuat, dan seeder demo sebaiknya tidak dijalankan sama sekali.
+        $adminPassword = env('ADMIN_PASSWORD');
+        if (app()->environment('production')) {
+            if (! $adminPassword || $adminPassword === 'password' || strlen($adminPassword) < 12) {
+                throw new \RuntimeException(
+                    'DemoSeeder ditolak di produksi: isi ADMIN_PASSWORD dengan kata sandi kuat (minimal 12 karakter) '
+                    .'di .env, atau jangan jalankan seeder demo di server produksi.'
+                );
+            }
+        }
+
         $venue = Venue::create([
             'name' => 'ArenaKu Futsal',
             'slug' => 'arenaku',
@@ -40,7 +52,7 @@ class DemoSeeder extends Seeder
         $admin = User::create([
             'name' => 'Admin ArenaKu',
             'email' => 'admin@arenaku.test',
-            'password' => Hash::make('password'), // demo lokal saja; ganti di produksi
+            'password' => Hash::make($adminPassword ?: 'password'), // demo lokal saja; di produksi wajib ADMIN_PASSWORD kuat (lihat penjaga di atas)
         ]);
 
         $fields = [];
@@ -67,7 +79,7 @@ class DemoSeeder extends Seeder
             $total = $pricing->totalFor($field, $date, $start, $end);
             $booking = Booking::create([
                 'venue_id' => $venue->id, 'field_id' => $field->id, 'customer_id' => $customer->id,
-                'code' => 'ARK-'.$date->format('Ymd').'-'.Str::upper(Str::random(4)),
+                'code' => 'ARK-'.$date->format('Ymd').'-'.self::randomCodeSuffix(),
                 'date' => $date->toDateString(), 'start_hour' => $start, 'end_hour' => $end,
                 'total_amount' => $total, 'dp_amount' => $pricing->dpFor($total, 50),
                 'status' => $status,
@@ -121,5 +133,16 @@ class DemoSeeder extends Seeder
             'start_hour' => 8, 'end_hour' => 12, 'reason' => 'maintenance',
             'note' => 'Perbaikan jaring dan lampu (demo)', 'created_by' => $admin->id,
         ]);
+    }
+
+    /** Sufiks kode booking 8 karakter tanpa karakter ambigu (sama seperti BookingService). */
+    private static function randomCodeSuffix(): string
+    {
+        $alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+        $suffix = '';
+        for ($i = 0; $i < 8; $i++) {
+            $suffix .= $alphabet[random_int(0, strlen($alphabet) - 1)];
+        }
+        return $suffix;
     }
 }

@@ -69,9 +69,15 @@ langsung dari baris slot.
 | Jam operasional lintas tengah malam | Didukung sampai jam tutup 24.00; slot tidak melewati tanggal (keputusan desain) |
 | Data demo vs data asli | Seeder demo terpisah (`DemoSeeder`); produksi menjalankan migrasi tanpa seeder |
 | HP admin offline | Frontend menampilkan status terakhir dari server; server tetap sumber kebenaran saat online lagi |
+| Brute-force login admin | Lockout 5 kegagalan/menit per email+IP → 429 dengan `retry_after` |
+| Spam booking penahan slot | Throttle 10/menit/IP + maksimal 5 hold aktif per nomor WA |
+| Enumerasi kode booking | Kode 8 karakter acak tanpa karakter ambigu + throttle cek 20/menit/IP; respons publik menyamarkan WA |
+| Token admin dicuri via XSS | Token hanya di cookie httpOnly; JavaScript tidak pernah memegangnya; umur 12 jam, logout mencabut semua |
+| CSRF dari situs lain | Cookie SameSite=Lax + header kustom `X-Requested-With` wajib untuk mutasi + CORS hanya origin resmi |
 
 Semua pesan error pengguna berbahasa Indonesia dan menjelaskan tindakan
-berikutnya (422 untuk validasi, 409 untuk konflik slot, 401 untuk auth).
+berikutnya (422 untuk validasi, 409 untuk konflik slot, 401 untuk auth,
+403 untuk header keamanan hilang, 429 untuk rate limit).
 
 ## 4. Testing
 
@@ -94,6 +100,13 @@ cd backend && php artisan test
 - login admin + endpoint terproteksi 401 tanpa token
 - blokir maintenance menolak booking
 
+`tests/Feature/SecurityTest.php` mencakup hardening: lockout login 429, throttle
+booking per IP, anti-spam hold per WA, format & keunikan kode booking 8 karakter,
+WA tersamar di respons publik, throttle cek booking, alur cookie
+login→admin→logout→token ditolak, token kedaluwarsa, CSRF header (403 tanpa
+header), header keamanan + HSTS, CORS origin asing ditolak, throttle admin
+120/menit, dan penolakan seeder demo di produksi.
+
 Checklist manual sebelum demo ke klien:
 
 1. Buka jadwal dari HP: 7 hari tampil, warna status dan tarif benar.
@@ -105,7 +118,33 @@ Checklist manual sebelum demo ke klien:
 7. Laporan: pendapatan & okupansi sesuai data yang baru dibuat.
 8. Muat ulang halaman → data tetap ada.
 
-## 5. Dari repo ini ke klien nyata
+## 5. Keamanan
+
+- **Autentikasi admin:** login dengan lockout (5 kegagalan/menit per email+IP → 429,
+  `RateLimiter` di `AuthController`). Token Sanctum berumur 12 jam
+  (`SANCTUM_EXPIRATION_MINUTES`) dikirim sebagai cookie `httpOnly` + `SameSite=Lax`
+  berpath `/api`; middleware `AuthenticateViaCookieToken` menerjemahkannya ke
+  header Authorization sehingga JavaScript tidak pernah memegang token. Logout
+  mencabut semua token. Mutasi via cookie wajib header `X-Requested-With`
+  (anti-CSRF; form lintas-situs tidak bisa menyetel header kustom).
+- **Rate limiting** (`AppServiceProvider` + middleware `throttle`): booking publik
+  10/menit/IP, cek booking 20/menit/IP (anti enumerasi), admin 120/menit/pengguna,
+  login 10/menit/IP sebagai backstop lockout. Di `BookingService`, satu nomor WA
+  maksimal 5 booking hold aktif (anti spam penahan slot).
+- **Kode booking** `ARK-YYYYMMDD-XXXXXXXX`: 8 karakter `random_int` dari alfabet
+  tanpa 0/O, 1/I/L; tabrakan kode diulang otomatis. Respons publik
+  (`presentPublic`) hanya memuat status/jadwal/sisa bayar dan WA tersamar
+  (`62812*****111`); data penuh hanya di endpoint admin.
+- **CORS** (`config/cors.php`): hanya origin `FRONTEND_URL`, credentials aktif.
+  **Header keamanan** (`SecurityHeaders`): nosniff, `X-Frame-Options: DENY`,
+  `Referrer-Policy: no-referrer`, CSP `default-src 'none'`, HSTS saat HTTPS,
+  `Cache-Control: no-store` untuk respons admin. Tamu ke endpoint admin menerima
+  401 JSON (bukan redirect/500) lewat `redirectGuestsTo` di `bootstrap/app.php`.
+- **Produksi:** `DemoSeeder` menolak berjalan di `APP_ENV=production` tanpa
+  `ADMIN_PASSWORD` kuat; checklist lengkap di `docs/DEPLOYMENT.md`.
+- **Belum termasuk:** 2FA, RBAC multi-peran, CAPTCHA form publik.
+
+## 6. Dari repo ini ke klien nyata
 
 1. Ganti brand & data: nama venue, lapangan, tarif, nomor WA lewat panel admin/pengaturan.
 2. Buat akun admin klien, matikan seeder demo, ganti kata sandi.

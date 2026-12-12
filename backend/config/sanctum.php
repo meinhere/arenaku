@@ -50,7 +50,8 @@ return [
     |
     */
 
-    'expiration' => null,
+    // Token admin berumur pendek (default 12 jam); logout mencabut semua token.
+    'expiration' => (int) env('SANCTUM_EXPIRATION_MINUTES', 720),
 
     /*
     |--------------------------------------------------------------------------

@@ -13,7 +13,17 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        //
+        // Token admin dari cookie httpOnly diterjemahkan sebelum auth:sanctum berjalan;
+        // header keamanan diterapkan ke seluruh respons API.
+        $middleware->api(prepend: [
+            \App\Http\Middleware\AuthenticateViaCookieToken::class,
+        ]);
+        $middleware->api(append: [
+            \App\Http\Middleware\SecurityHeaders::class,
+        ]);
+        // API tidak punya halaman login: tamu menerima 401 JSON, bukan redirect
+        // (tanpa ini, request tanpa Accept: application/json melempar 500).
+        $middleware->redirectGuestsTo(fn (Request $request) => $request->is('api/*') ? null : '/');
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

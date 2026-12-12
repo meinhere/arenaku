@@ -5,9 +5,9 @@ import { api, type VenueSettings } from '../api'
 
 const inputClass = 'w-full rounded-xl border border-neutral-300 px-3 py-2.5 text-sm'
 
-export default function SettingsView({ token }: { token: string }) {
+export default function SettingsView() {
   const queryClient = useQueryClient()
-  const settingsQuery = useQuery({ queryKey: ['settings'], queryFn: () => api.settings(token) })
+  const settingsQuery = useQuery({ queryKey: ['settings'], queryFn: () => api.settings() })
   const [form, setForm] = useState<VenueSettings | null>(null)
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
@@ -17,7 +17,7 @@ export default function SettingsView({ token }: { token: string }) {
   }, [settingsQuery.data, form])
 
   const save = useMutation({
-    mutationFn: () => api.updateSettings(token, form!),
+    mutationFn: () => api.updateSettings(form!),
     onSuccess: (data) => {
       setError(''); setSaved(true)
       setForm(data.settings)

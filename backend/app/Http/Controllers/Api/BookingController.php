@@ -28,14 +28,33 @@ class BookingController extends Controller
             return response()->json(['message' => $e->getMessage()], 422);
         }
         return response()->json([
-            'booking' => $this->present($booking),
+            'booking' => $this->presentPublic($booking),
             'whatsapp_url' => $this->whatsappUrl($venue, $booking),
         ], 201);
     }
     public function show(string $code): JsonResponse
     {
         $booking = Booking::with(['field','customer','payments'])->where('code', $code)->firstOrFail();
-        return response()->json(['booking' => $this->present($booking)]);
+        return response()->json(['booking' => $this->presentPublic($booking)]);
+    }
+
+    /**
+     * Presentasi untuk endpoint publik: hanya data yang perlu diketahui pemegang kode
+     * (status, jadwal, sisa bayar). Nomor WA disamarkan dan catatan/internal tidak
+     * dibocorkan, agar kode booking yang bocor tidak membuka data pribadi pelanggan.
+     */
+    public static function presentPublic(Booking $b): array
+    {
+        return [
+            'code' => $b->code,
+            'field' => ['id' => $b->field->id, 'name' => $b->field->name],
+            'customer' => ['name' => $b->customer->name, 'phone_wa_masked' => \App\Services\PhoneNumber::mask($b->customer->phone_wa)],
+            'date' => $b->date->toDateString(), 'start_hour' => $b->start_hour, 'end_hour' => $b->end_hour,
+            'total_amount' => $b->total_amount, 'dp_amount' => $b->dp_amount,
+            'paid_amount' => $b->paidAmount(), 'outstanding_amount' => $b->outstandingAmount(),
+            'status' => $b->status, 'hold_expires_at' => $b->hold_expires_at?->toIso8601String(),
+            'created_at' => $b->created_at->toIso8601String(),
+        ];
     }
     public static function present(Booking $b): array
     {

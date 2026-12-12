@@ -14,7 +14,6 @@ use App\Models\Venue;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 use InvalidArgumentException;
 
 /**
@@ -59,8 +58,44 @@ class BookingService
         $total = $this->pricing->totalFor($field, $bookingDate, $startHour, $endHour);
         $dp = $this->pricing->dpFor($total, (int) $venue->dp_percent);
 
-        try {
-            return DB::transaction(function () use ($venue, $field, $customerName, $wa, $bookingDate, $startHour, $endHour, $source, $actor, $confirmNow, $note, $total, $dp) {
+        // Anti-spam: satu nomor WA tidak boleh menahan terlalu banyak slot sekaligus.
+        if ($source === 'public') {
+            $activeHolds = Booking::where('venue_id', $venue->id)
+                ->where('status', 'hold')
+                ->where('hold_expires_at', '>', now())
+                ->whereHas('customer', fn ($q) => $q->where('phone_wa', $wa))
+                ->count();
+            if ($activeHolds >= self::MAX_ACTIVE_HOLDS_PER_WA) {
+                throw new InvalidArgumentException(
+                    'Nomor WhatsApp ini sudah memiliki '.self::MAX_ACTIVE_HOLDS_PER_WA.' booking yang menunggu DP. '
+                    .'Selesaikan atau batalkan salah satunya dulu, atau hubungi admin.'
+                );
+            }
+        }
+
+        // Tabrakan kode booking (sangat jarang) diulang dengan kode baru;
+        // tabrakan slot diterjemahkan menjadi SlotConflictException (HTTP 409).
+        $attempt = 0;
+        while (true) {
+            try {
+                return $this->createBookingTransaction($venue, $field, $customerName, $wa, $bookingDate, $startHour, $endHour, $source, $actor, $confirmNow, $note, $total, $dp);
+            } catch (QueryException $e) {
+                if ($this->isUniqueViolation($e) && $this->isCodeCollision($e) && ++$attempt < 3) {
+                    continue;
+                }
+                if ($this->isUniqueViolation($e)) {
+                    throw new SlotConflictException('Slot baru saja diambil orang lain. Silakan pilih jam lain.');
+                }
+                throw $e;
+            }
+        }
+    }
+
+    private function createBookingTransaction(
+        Venue $venue, Field $field, string $customerName, string $wa, CarbonImmutable $bookingDate,
+        int $startHour, int $endHour, string $source, ?User $actor, bool $confirmNow, ?string $note, int $total, int $dp
+    ): Booking {
+        return DB::transaction(function () use ($venue, $field, $customerName, $wa, $bookingDate, $startHour, $endHour, $source, $actor, $confirmNow, $note, $total, $dp) {
                 // Kunci baris lapangan agar pemeriksaan konflik konsisten dalam transaksi.
                 Field::whereKey($field->id)->lockForUpdate()->first();
 
@@ -106,15 +141,8 @@ class BookingService
                     'code' => $booking->code, 'total' => $total, 'dp' => $dp, 'status' => $booking->status,
                 ]);
 
-                return $booking->load(['field', 'customer', 'slots']);
-            });
-        } catch (QueryException $e) {
-            // Pelanggaran constraint unik slot_key = slot baru saja diambil request lain.
-            if ($this->isUniqueViolation($e)) {
-                throw new SlotConflictException('Slot baru saja diambil orang lain. Silakan pilih jam lain.');
-            }
-            throw $e;
-        }
+            return $booking->load(['field', 'customer', 'slots']);
+        });
     }
 
     /** Konfirmasi DP: catat pembayaran DP (idempoten) dan ubah status menjadi confirmed. */
@@ -252,10 +280,24 @@ class BookingService
         }
     }
 
+    /** Batas booking berstatus hold (belum kedaluwarsa) per nomor WA untuk booking publik. */
+    public const MAX_ACTIVE_HOLDS_PER_WA = 5;
+
+    /**
+     * Kode booking: ARK-YYYYMMDD-XXXXXXXX.
+     * Bagian acak 8 karakter dari alfabet tanpa karakter ambigu (tanpa 0/O, 1/I/L)
+     * agar sulit ditebak (anti enumerasi) dan mudah dibaca ulang lewat telepon/chat.
+     */
     private function generateUniqueCode(CarbonImmutable $date): string
     {
+        $alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+        $max = strlen($alphabet) - 1;
         do {
-            $code = 'ARK-'.$date->format('Ymd').'-'.Str::upper(Str::random(4));
+            $suffix = '';
+            for ($i = 0; $i < 8; $i++) {
+                $suffix .= $alphabet[random_int(0, $max)];
+            }
+            $code = 'ARK-'.$date->format('Ymd').'-'.$suffix;
         } while (Booking::where('code', $code)->exists());
         return $code;
     }
@@ -266,5 +308,13 @@ class BookingService
         return str_contains($msg, 'UNIQUE constraint failed')
             || str_contains($msg, 'Duplicate entry')
             || (string) $e->getCode() === '23000';
+    }
+
+    private function isCodeCollision(QueryException $e): bool
+    {
+        $msg = $e->getMessage();
+        return str_contains($msg, 'bookings.code')
+            || str_contains($msg, 'bookings_code_unique')
+            || str_contains($msg, "for key 'code'");
     }
 }

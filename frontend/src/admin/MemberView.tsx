@@ -37,10 +37,10 @@ function emptyForm(): MemberForm {
   }
 }
 
-export default function MemberView({ token }: { token: string }) {
+export default function MemberView() {
   const queryClient = useQueryClient()
-  const membersQuery = useQuery({ queryKey: ['members'], queryFn: () => api.members(token) })
-  const fieldsQuery = useQuery({ queryKey: ['admin-fields'], queryFn: () => api.adminFields(token) })
+  const membersQuery = useQuery({ queryKey: ['members'], queryFn: () => api.members() })
+  const fieldsQuery = useQuery({ queryKey: ['admin-fields'], queryFn: () => api.adminFields() })
   const members = membersQuery.data?.members ?? []
   const fields = fieldsQuery.data?.fields ?? []
   const fieldName = (id: number) => fields.find((f) => f.id === id)?.name ?? `Lapangan #${id}`
@@ -68,7 +68,7 @@ export default function MemberView({ token }: { token: string }) {
           ? { field_id: form.field_id || fields[0]?.id || 0, day_of_week: form.day_of_week, start_hour: form.start_hour, end_hour: form.end_hour }
           : null,
       }
-      return editing ? api.updateMember(token, editing.id, payload) : api.createMember(token, payload)
+      return editing ? api.updateMember(editing.id, payload) : api.createMember(payload)
     },
     onSuccess: () => {
       setError('')
@@ -80,7 +80,7 @@ export default function MemberView({ token }: { token: string }) {
   })
 
   const remove = useMutation({
-    mutationFn: (id: number) => api.deleteMember(token, id),
+    mutationFn: (id: number) => api.deleteMember(id),
     onSuccess: () => { setError(''); setNotice('Member dihapus.'); setEditing(null); setForm(emptyForm()); invalidate() },
     onError: (e: Error) => { setNotice(''); setError(e.message) },
   })

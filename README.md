@@ -76,6 +76,37 @@ dipakai untuk klien nyata. Data demo (2 lapangan, contoh booking berbagai status
 2 member rutin, 1 maintenance) dibuat oleh `database/seeders/DemoSeeder.php` dengan
 tanggal relatif terhadap hari ini.
 
+> **Peringatan produksi:** jangan jalankan `DemoSeeder` di server klien. Seeder
+> menolak berjalan saat `APP_ENV=production` kecuali `ADMIN_PASSWORD` di `.env`
+> berisi kata sandi kuat (minimal 12 karakter, bukan `password`). Langkah deploy
+> aman lengkap ada di [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
+## Keamanan
+
+- **Login admin** dilindungi lockout: 5 kegagalan per menit per email+IP menghasilkan
+  HTTP 429. Token Sanctum berumur 12 jam disimpan di cookie `httpOnly` +
+  `SameSite=Lax` (JavaScript tidak pernah memegang token, aman dari pencurian via
+  XSS), dan logout mencabut semua token. Request mutasi yang terautentikasi via
+  cookie wajib membawa header `X-Requested-With` (perlindungan CSRF).
+- **Rate limiting:** booking publik 10/menit per IP, cek booking 20/menit per IP
+  (anti enumerasi), endpoint admin 120/menit per pengguna. Selain itu satu nomor
+  WhatsApp hanya boleh memiliki 5 booking berstatus hold aktif sekaligus
+  (anti spam penahan slot).
+- **Kode booking** `ARK-YYYYMMDD-XXXXXXXX`: 8 karakter acak kriptografis dari
+  alfabet tanpa karakter ambigu (tanpa 0/O, 1/I/L) sehingga sulit ditebak.
+  Endpoint cek booking hanya mengembalikan status, jadwal, dan sisa bayar dengan
+  nomor WhatsApp tersamar.
+- **CORS** hanya mengizinkan origin di `FRONTEND_URL`. Semua respons API membawa
+  header keamanan (`X-Content-Type-Options`, `X-Frame-Options: DENY`,
+  `Referrer-Policy`, CSP `default-src 'none'`, HSTS saat HTTPS) dan respons admin
+  `Cache-Control: no-store`.
+- Harga dan DP selalu dihitung server dari tabel tarif; anti double-booking dua
+  lapis (transaksi + constraint unik database); setiap mutasi penting tercatat di
+  audit log; file `.env` tidak pernah masuk repo.
+
+Belum termasuk (rencana berikutnya): 2FA, peran pengguna bertingkat (RBAC), dan
+CAPTCHA pada form publik.
+
 ## Testing
 
 ```bash
@@ -89,6 +120,13 @@ DP tidak melebihi total, pembayaran tidak melebihi tagihan, kode booking unik,
 validasi nomor WhatsApp Indonesia, jam selesai > jam mulai, jadwal member rutin
 tidak bentrok (termasuk saat member diubah jadwalnya), pembatalan membebaskan slot,
 audit log, dan proteksi endpoint admin.
+
+Test keamanan (`tests/Feature/SecurityTest.php`) mencakup: lockout login (429),
+rate limit booking per IP dan anti-spam per nomor WA, format kode booking baru,
+cek booking tidak membocorkan nomor WA lengkap, alur cookie login→admin→logout→
+token ditolak, token kedaluwarsa ditolak, mutasi tanpa header CSRF ditolak (403),
+header keamanan + HSTS, CORS hanya origin resmi, dan penolakan seeder demo di
+produksi tanpa kata sandi kuat.
 
 Build frontend:
 
@@ -129,7 +167,8 @@ Publik:
 - `POST /api/bookings` — buat booking (hold 60 menit); respons berisi kode booking + `whatsapp_url`
 - `GET /api/bookings/{code}` — cek status booking
 
-Admin (Sanctum, `Authorization: Bearer <token>`):
+Admin (cookie httpOnly dari login; klien non-browser juga bisa memakai
+`Authorization: Bearer <token>`):
 
 - `POST /api/admin/login`, `POST /api/admin/logout`, `GET /api/admin/me`
 - `GET|POST /api/admin/bookings`, `POST /api/admin/bookings/{id}/confirm-dp`,
@@ -143,9 +182,12 @@ Admin (Sanctum, `Authorization: Bearer <token>`):
 
 ## Produksi (ringkas)
 
+Checklist lengkap: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Ringkasnya:
+
 1. Set `DB_CONNECTION=mysql` (atau pgsql) dan kredensial database di `backend/.env`,
    jalankan `php artisan migrate --force` (tanpa seeder demo).
-2. Ganti kata sandi admin, set `APP_DEBUG=false`, pasang HTTPS.
+2. Ganti kata sandi admin, set `APP_ENV=production`, `APP_DEBUG=false`,
+   `COOKIE_SECURE=true`, `FRONTEND_URL` ke domain frontend klien, pasang HTTPS.
 3. Tambahkan cron `* * * * * php artisan schedule:run` untuk pelepasan hold per menit.
 4. Backup database harian. Pembayaran tetap manual (QRIS statis/transfer + konfirmasi
    admin) — uang klien tidak pernah melewati sistem ini; payment gateway adalah upgrade
