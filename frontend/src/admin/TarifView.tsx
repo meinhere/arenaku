@@ -2,11 +2,12 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Pencil, Plus, Tags, Trash2, TriangleAlert } from 'lucide-react'
 import { api, jam, rupiah, type AdminField, type PriceRule } from '../api'
+import { NumberField, hourPairError } from '../ui'
 
 const DAY_TYPE_LABEL: Record<string, string> = { weekday: 'Hari kerja', weekend: 'Akhir pekan' }
 const inputClass = 'ak-input'
 
-interface RuleForm { field_id: number; day_type: string; start_hour: number; end_hour: number; price_per_hour: string }
+interface RuleForm { field_id: number; day_type: string; start_hour: number | null; end_hour: number | null; price_per_hour: number | null }
 
 function overlap(a: { start_hour: number; end_hour: number }, b: { start_hour: number; end_hour: number }) {
   return a.start_hour < b.end_hour && b.start_hour < a.end_hour
@@ -34,7 +35,7 @@ export default function TarifView() {
   const fieldsQuery = useQuery({ queryKey: ['admin-fields'], queryFn: () => api.adminFields() })
   const fields = fieldsQuery.data?.fields ?? []
 
-  const [form, setForm] = useState<RuleForm>({ field_id: 0, day_type: 'weekday', start_hour: 16, end_hour: 23, price_per_hour: '130000' })
+  const [form, setForm] = useState<RuleForm>({ field_id: 0, day_type: 'weekday', start_hour: 16, end_hour: 23, price_per_hour: 130000 })
   const [editingId, setEditingId] = useState<number | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -49,9 +50,9 @@ export default function TarifView() {
     mutationFn: () => {
       const payload = {
         day_type: form.day_type,
-        start_hour: form.start_hour,
-        end_hour: form.end_hour,
-        price_per_hour: Number(form.price_per_hour),
+        start_hour: form.start_hour!,
+        end_hour: form.end_hour!,
+        price_per_hour: form.price_per_hour!,
       }
       return editingId !== null
         ? api.updatePriceRule(editingId, payload)
@@ -78,19 +79,19 @@ export default function TarifView() {
     setForm({
       field_id: field.id, day_type: rule.day_type,
       start_hour: rule.start_hour, end_hour: rule.end_hour,
-      price_per_hour: String(rule.price_per_hour),
+      price_per_hour: rule.price_per_hour,
     })
   }
 
   function submit() {
     setNotice('')
-    const price = Number(form.price_per_hour)
-    if (!Number.isInteger(price) || price <= 0) { setError('Harga per jam harus angka lebih dari 0.'); return }
-    if (form.end_hour <= form.start_hour) { setError('Jam selesai harus setelah jam mulai.'); return }
+    if (form.price_per_hour === null || form.price_per_hour <= 0) { setError('Harga per jam wajib diisi dengan angka lebih dari 0.'); return }
+    const pairError = hourPairError(form.start_hour, form.end_hour)
+    if (pairError) { setError(pairError); return }
     const fieldId = form.field_id || fields[0]?.id || 0
     const field = fields.find((f) => f.id === fieldId)
     const clash = field?.price_rules.find(
-      (r) => r.id !== editingId && r.day_type === form.day_type && overlap(r, form),
+      (r) => r.id !== editingId && r.day_type === form.day_type && overlap(r, { start_hour: form.start_hour!, end_hour: form.end_hour! }),
     )
     if (clash) {
       setError(`Rentang jam tumpang tindih dengan aturan ${DAY_TYPE_LABEL[clash.day_type]} ${jam(clash.start_hour)}–${jam(clash.end_hour)} (${rupiah(clash.price_per_hour)}/jam). Sesuaikan jamnya atau ubah aturan tersebut.`)
@@ -128,21 +129,9 @@ export default function TarifView() {
               <option value="weekend">Akhir pekan (Sabtu–Minggu)</option>
             </select>
           </label>
-          <label className="flex flex-col gap-1">
-            <span className="ak-label">Jam mulai</span>
-            <input type="number" min={0} max={23} className={inputClass} value={form.start_hour}
-              onChange={(e) => setForm({ ...form, start_hour: Number(e.target.value) })} />
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="ak-label">Jam selesai</span>
-            <input type="number" min={1} max={24} className={inputClass} value={form.end_hour}
-              onChange={(e) => setForm({ ...form, end_hour: Number(e.target.value) })} />
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="ak-label">Harga per jam (Rp)</span>
-            <input type="number" min={1} step={1000} className={inputClass} value={form.price_per_hour}
-              onChange={(e) => setForm({ ...form, price_per_hour: e.target.value })} />
-          </label>
+          <NumberField label="Jam mulai" value={form.start_hour} onChange={(v) => setForm({ ...form, start_hour: v })} min={0} max={23} />
+          <NumberField label="Jam selesai" value={form.end_hour} onChange={(v) => setForm({ ...form, end_hour: v })} min={1} max={24} />
+          <NumberField label="Harga per jam (Rp)" value={form.price_per_hour} onChange={(v) => setForm({ ...form, price_per_hour: v })} min={1} max={100000000} />
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <button className="ak-btn ak-btn-primary"
@@ -154,7 +143,7 @@ export default function TarifView() {
               onClick={() => { setEditingId(null); setError('') }}>Batal ubah</button>
           )}
           <span className="ak-label">
-            Berlaku {jam(form.start_hour)}–{jam(form.end_hour)} · {Number(form.price_per_hour) > 0 ? rupiah(Number(form.price_per_hour)) : 'Rp0'}/jam. Perubahan langsung tampil di halaman jadwal publik.
+            Berlaku {form.start_hour === null ? '…' : jam(form.start_hour)}–{form.end_hour === null ? '…' : jam(form.end_hour)} · {form.price_per_hour ? rupiah(form.price_per_hour) : 'Rp0'}/jam. Perubahan langsung tampil di halaman jadwal publik.
           </span>
         </div>
       </section>

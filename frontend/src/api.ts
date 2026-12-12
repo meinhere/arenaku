@@ -55,6 +55,47 @@ export interface ReportSummary {
 }
 export interface AdminUser { id: number; name: string; email: string }
 
+/** Label Bahasa Indonesia untuk nama field dari backend. */
+const FIELD_LABELS: Record<string, string> = {
+  start_hour: 'Jam mulai', end_hour: 'Jam selesai', dp_percent: 'Persen DP',
+  hold_minutes: 'Durasi tahan slot', price_per_hour: 'Harga per jam',
+  customer_name: 'Nama pemesan', customer_wa: 'Nomor WhatsApp',
+  whatsapp_admin: 'Nomor WhatsApp admin', name: 'Nama', email: 'Email',
+  password: 'Kata sandi', date: 'Tanggal', field_id: 'Lapangan',
+  team_name: 'Nama tim', day_type: 'Jenis hari', day_of_week: 'Hari',
+  active_from: 'Tanggal mulai aktif', active_until: 'Tanggal akhir aktif',
+  address: 'Alamat', payment_instructions: 'Instruksi pembayaran',
+  amount: 'Jumlah pembayaran', method: 'Metode pembayaran', reason: 'Alasan',
+  code: 'Kode booking', days: 'Jumlah hari',
+}
+
+/**
+ * Terjemahkan pesan validasi Bahasa Inggris dari backend menjadi Bahasa
+ * Indonesia. Backend kini mengirim pesan Bahasa Indonesia (lang/id), jadi
+ * ini jaring pengaman untuk pesan yang belum tercakup.
+ */
+export function translateErrorMessage(raw: string, field?: string): string {
+  const label = field ? (FIELD_LABELS[field] ?? field) : null
+  const patterns: [RegExp, string][] = [
+    [/^The .+ field is required\.$/, `${label ?? 'Field ini'} wajib diisi.`],
+    [/^The .+ field must be an integer\.$/, `${label ?? 'Field ini'} harus berupa angka bulat.`],
+    [/^The .+ field must be a number\.$/, `${label ?? 'Field ini'} harus berupa angka.`],
+    [/^The .+ field must not be greater than (\d+)\.$/, `${label ?? 'Field ini'} maksimal $1.`],
+    [/^The .+ field must be at least (\d+)\.$/, `${label ?? 'Field ini'} minimal $1.`],
+    [/^The .+ field must be between (\d+) and (\d+)\.$/, `${label ?? 'Field ini'} harus antara $1 dan $2.`],
+    [/^The .+ field must be a valid email address\.$/, 'Format email tidak valid.'],
+    [/^The .+ field must be a valid date\.$/, `${label ?? 'Tanggal'} tidak valid.`],
+    [/^The .+ field must be after .+\.$/, `${label ?? 'Tanggal'} harus setelah tanggal pembandingnya.`],
+    [/^The selected .+ is invalid\.$/, `${label ?? 'Pilihan'} tidak valid.`],
+    [/^The given data was invalid\.$/, 'Data yang dikirim tidak valid.'],
+    [/^Unauthenticated\.$/, 'Sesi login berakhir. Silakan masuk lagi.'],
+  ]
+  for (const [pattern, replacement] of patterns) {
+    if (pattern.test(raw)) return raw.replace(pattern, replacement)
+  }
+  return raw
+}
+
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, {
     ...options,
@@ -68,8 +109,11 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   })
   const body = await res.json().catch(() => ({}))
   if (!res.ok) {
-    const firstError = body?.errors ? Object.values(body.errors).flat()[0] : null
-    throw new Error((firstError as string) ?? body?.message ?? `Permintaan gagal (${res.status}).`)
+    const firstEntry = body?.errors ? Object.entries(body.errors)[0] : null
+    const firstField = firstEntry?.[0]
+    const firstError = firstEntry ? (firstEntry[1] as string[])[0] : null
+    const raw = (firstError as string) ?? body?.message ?? `Permintaan gagal (${res.status}).`
+    throw new Error(translateErrorMessage(raw, firstField))
   }
   return body as T
 }

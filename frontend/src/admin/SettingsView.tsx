@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2, MessageCircle, Save, Settings } from 'lucide-react'
 import { api, type VenueSettings } from '../api'
+import { NumberField } from '../ui'
 
 const inputClass = 'ak-input'
 
@@ -9,18 +10,26 @@ export default function SettingsView() {
   const queryClient = useQueryClient()
   const settingsQuery = useQuery({ queryKey: ['settings'], queryFn: () => api.settings() })
   const [form, setForm] = useState<VenueSettings | null>(null)
+  const [dpPercent, setDpPercent] = useState<number | null>(null)
+  const [holdMinutes, setHoldMinutes] = useState<number | null>(null)
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
 
   useEffect(() => {
-    if (settingsQuery.data && form === null) setForm(settingsQuery.data.settings)
+    if (settingsQuery.data && form === null) {
+      setForm(settingsQuery.data.settings)
+      setDpPercent(settingsQuery.data.settings.dp_percent)
+      setHoldMinutes(settingsQuery.data.settings.hold_minutes)
+    }
   }, [settingsQuery.data, form])
 
   const save = useMutation({
-    mutationFn: () => api.updateSettings(form!),
+    mutationFn: () => api.updateSettings({ ...form!, dp_percent: dpPercent!, hold_minutes: holdMinutes! }),
     onSuccess: (data) => {
       setError(''); setSaved(true)
       setForm(data.settings)
+      setDpPercent(data.settings.dp_percent)
+      setHoldMinutes(data.settings.hold_minutes)
       queryClient.invalidateQueries({ queryKey: ['settings'] })
       queryClient.invalidateQueries({ queryKey: ['venue'] })
       queryClient.invalidateQueries({ queryKey: ['schedule'] })
@@ -33,11 +42,11 @@ export default function SettingsView() {
     setSaved(false)
     if (!form.name.trim()) { setError('Nama venue wajib diisi.'); return }
     if (!form.whatsapp_admin.trim()) { setError('Nomor WhatsApp admin wajib diisi.'); return }
-    if (!Number.isInteger(form.dp_percent) || form.dp_percent < 0 || form.dp_percent > 100) {
-      setError('Persen DP harus angka 0–100.'); return
+    if (dpPercent === null || dpPercent < 0 || dpPercent > 100) {
+      setError('Persen DP wajib diisi dengan angka 0–100.'); return
     }
-    if (!Number.isInteger(form.hold_minutes) || form.hold_minutes < 5 || form.hold_minutes > 1440) {
-      setError('Durasi tahan slot harus 5–1440 menit.'); return
+    if (holdMinutes === null || holdMinutes < 5 || holdMinutes > 1440) {
+      setError('Durasi tahan slot wajib diisi dengan angka 5–1440 menit.'); return
     }
     setError('')
     save.mutate()
@@ -75,16 +84,8 @@ export default function SettingsView() {
             <input className={inputClass} placeholder="Alamat venue" value={form.address ?? ''}
               onChange={(e) => setForm({ ...form, address: e.target.value })} />
           </label>
-          <label className="flex flex-col gap-1">
-            <span className="ak-label">Persen DP dari total (%)</span>
-            <input type="number" min={0} max={100} className={inputClass} value={form.dp_percent}
-              onChange={(e) => setForm({ ...form, dp_percent: Number(e.target.value) })} />
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="ak-label">Durasi tahan slot menunggu DP (menit)</span>
-            <input type="number" min={5} max={1440} step={5} className={inputClass} value={form.hold_minutes}
-              onChange={(e) => setForm({ ...form, hold_minutes: Number(e.target.value) })} />
-          </label>
+          <NumberField label="Persen DP dari total (%)" value={dpPercent} onChange={setDpPercent} min={0} max={100} />
+          <NumberField label="Durasi tahan slot menunggu DP (menit)" value={holdMinutes} onChange={setHoldMinutes} min={5} max={1440} />
           <label className="flex flex-col gap-1 lg:col-span-2">
             <span className="ak-label">Instruksi pembayaran (tampil setelah booking)</span>
             <textarea rows={3} className={inputClass} value={form.payment_instructions ?? ''}
@@ -99,7 +100,7 @@ export default function SettingsView() {
           </button>
           <span className="flex items-center gap-1.5 font-mono text-xs text-ink/55">
             <MessageCircle size={14} />
-            Tombol WhatsApp di halaman publik mengarah ke wa.me/{waDigits || '…'}; DP dihitung {form.dp_percent}% dari total; slot ditahan {form.hold_minutes} menit.
+            Tombol WhatsApp di halaman publik mengarah ke wa.me/{waDigits || '…'}; DP dihitung {dpPercent ?? '…'}% dari total; slot ditahan {holdMinutes ?? '…'} menit.
           </span>
         </div>
       </section>

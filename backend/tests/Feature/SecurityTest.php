@@ -280,4 +280,20 @@ class SecurityTest extends TestCase
 
         $this->assertSame($emailSalah->json('message'), $passwordSalah->json('message'));
     }
+
+    public function test_pesan_validasi_berbahasa_indonesia(): void
+    {
+        $respons = $this->postJson('/api/bookings', [
+            'field_id' => 1,
+            'date' => now()->addDay()->toDateString(),
+            'start_hour' => 10,
+            'end_hour' => 10,
+            'customer_name' => 'Uji',
+            // customer_wa sengaja tidak dikirim
+        ])->assertStatus(422);
+
+        $respons->assertJsonPath('errors.customer_wa.0', 'Nomor WhatsApp wajib diisi.');
+        $this->assertStringContainsString('Jam selesai', $respons->json('errors.end_hour.0'));
+        $this->assertStringNotContainsString('field is required', $respons->getContent());
+    }
 }

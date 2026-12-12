@@ -123,3 +123,116 @@ export function SectionLabel({
     </div>
   )
 }
+
+/**
+ * Input angka bulat yang ramah diketik:
+ * - Menghapus isi sampai kosong tidak memunculkan angka 0 paksa.
+ * - Angka di luar rentang dibatasi (clamp) setelah jeda mengetik (debounce)
+ *   atau saat blur, dengan pesan kesalahan Bahasa Indonesia di bawah field.
+ * - Nilai kosong dikirim sebagai null agar form induk bisa memvalidasi.
+ */
+export function NumberField({
+  label,
+  value,
+  onChange,
+  min,
+  max,
+  hint,
+  debounceMs = 600,
+}: {
+  label: string
+  value: number | null
+  onChange: (value: number | null) => void
+  min: number
+  max: number
+  hint?: string
+  debounceMs?: number
+}) {
+  const [text, setText] = useState(value === null ? '' : String(value))
+  const [focused, setFocused] = useState(false)
+  const [error, setError] = useState('')
+  const timer = useRef<number | undefined>(undefined)
+
+  useEffect(() => {
+    if (!focused) setText(value === null ? '' : String(value))
+  }, [value, focused])
+
+  useEffect(() => () => window.clearTimeout(timer.current), [])
+
+  const clamp = (n: number) => Math.min(max, Math.max(min, n))
+
+  function applyClamp(raw: string) {
+    if (raw === '') {
+      setError(`${label} wajib diisi.`)
+      return
+    }
+    const parsed = parseInt(raw, 10)
+    const clamped = clamp(parsed)
+    if (clamped !== parsed) {
+      setText(String(clamped))
+      onChange(clamped)
+    }
+    setError('')
+  }
+
+  function scheduleClamp(raw: string) {
+    window.clearTimeout(timer.current)
+    timer.current = window.setTimeout(() => applyClamp(raw), debounceMs)
+  }
+
+  function handleChange(rawValue: string) {
+    const digits = rawValue.replace(/\D/g, '').replace(/^0+(?=\d)/, '')
+    setText(digits)
+    if (digits === '') {
+      onChange(null)
+      setError('')
+      scheduleClamp(digits)
+      return
+    }
+    const parsed = parseInt(digits, 10)
+    onChange(parsed)
+    setError(
+      parsed < min
+        ? `${label} minimal ${min}.`
+        : parsed > max
+          ? `${label} maksimal ${max}.`
+          : '',
+    )
+    scheduleClamp(digits)
+  }
+
+  return (
+    <label className="flex flex-col gap-1">
+      <span className="ak-label">{label}</span>
+      <input
+        type="text"
+        inputMode="numeric"
+        pattern="[0-9]*"
+        autoComplete="off"
+        className="ak-input"
+        value={text}
+        aria-invalid={error !== ''}
+        onFocus={() => setFocused(true)}
+        onBlur={() => {
+          setFocused(false)
+          window.clearTimeout(timer.current)
+          applyClamp(text)
+        }}
+        onChange={(e) => handleChange(e.target.value)}
+      />
+      {error ? (
+        <span className="text-xs font-semibold text-clay">{error}</span>
+      ) : hint ? (
+        <span className="text-xs text-ink/55">{hint}</span>
+      ) : null}
+    </label>
+  )
+}
+
+/** Pesan kesalahan pasangan jam mulai/selesai dalam Bahasa Indonesia. */
+export function hourPairError(start: number | null, end: number | null): string {
+  if (start === null) return 'Jam mulai wajib diisi.'
+  if (end === null) return 'Jam selesai wajib diisi.'
+  if (end <= start) return 'Jam selesai harus setelah jam mulai.'
+  return ''
+}

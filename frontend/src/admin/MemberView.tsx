@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Pencil, Plus, Trash2, Users } from 'lucide-react'
 import { api, jam, type Member, type MemberPayload } from '../api'
+import { NumberField, hourPairError } from '../ui'
 
 // day_of_week mengikuti Carbon: 0 = Minggu … 6 = Sabtu
 const HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu']
@@ -23,7 +24,7 @@ function statusMember(m: Member): { label: string; className: string } {
 interface MemberForm {
   team_name: string; customer_name: string; customer_wa: string; tier: string
   active_from: string; active_until: string
-  has_schedule: boolean; field_id: number; day_of_week: number; start_hour: number; end_hour: number
+  has_schedule: boolean; field_id: number; day_of_week: number; start_hour: number | null; end_hour: number | null
 }
 
 function emptyForm(): MemberForm {
@@ -65,7 +66,7 @@ export default function MemberView() {
         active_from: form.active_from,
         active_until: form.active_until,
         schedule: form.has_schedule
-          ? { field_id: form.field_id || fields[0]?.id || 0, day_of_week: form.day_of_week, start_hour: form.start_hour, end_hour: form.end_hour }
+          ? { field_id: form.field_id || fields[0]?.id || 0, day_of_week: form.day_of_week, start_hour: form.start_hour!, end_hour: form.end_hour! }
           : null,
       }
       return editing ? api.updateMember(editing.id, payload) : api.createMember(payload)
@@ -103,7 +104,10 @@ export default function MemberView() {
     if (!form.customer_wa.trim()) { setError('Nomor WhatsApp penanggung jawab wajib diisi.'); return }
     if (!form.active_from || !form.active_until) { setError('Masa aktif wajib diisi.'); return }
     if (form.active_until < form.active_from) { setError('Tanggal akhir aktif tidak boleh sebelum tanggal mulai.'); return }
-    if (form.has_schedule && form.end_hour <= form.start_hour) { setError('Jam selesai jadwal rutin harus setelah jam mulai.'); return }
+    if (form.has_schedule) {
+      const pairError = hourPairError(form.start_hour, form.end_hour)
+      if (pairError) { setError(pairError); return }
+    }
     setError('')
     save.mutate()
   }
@@ -172,16 +176,8 @@ export default function MemberView() {
                   {HARI_ORDER.map((d) => <option key={d} value={d}>{HARI[d]}</option>)}
                 </select>
               </label>
-              <label className="flex flex-col gap-1">
-                <span className="ak-label">Jam mulai</span>
-                <input type="number" min={0} max={23} className={inputClass} value={form.start_hour}
-                  onChange={(e) => setForm({ ...form, start_hour: Number(e.target.value) })} />
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="ak-label">Jam selesai</span>
-                <input type="number" min={1} max={24} className={inputClass} value={form.end_hour}
-                  onChange={(e) => setForm({ ...form, end_hour: Number(e.target.value) })} />
-              </label>
+              <NumberField label="Jam mulai" value={form.start_hour} onChange={(v) => setForm({ ...form, start_hour: v })} min={0} max={23} />
+              <NumberField label="Jam selesai" value={form.end_hour} onChange={(v) => setForm({ ...form, end_hour: v })} min={1} max={24} />
             </>
           )}
         </div>
@@ -201,7 +197,7 @@ export default function MemberView() {
           )}
           {form.has_schedule && (
             <span className="ak-label">
-              Rutin tiap {HARI[form.day_of_week]} {jam(form.start_hour)}–{jam(form.end_hour)} di {fieldName(form.field_id || fields[0]?.id || 0)}.
+              Rutin tiap {HARI[form.day_of_week]} {form.start_hour === null ? '…' : jam(form.start_hour)}–{form.end_hour === null ? '…' : jam(form.end_hour)} di {fieldName(form.field_id || fields[0]?.id || 0)}.
             </span>
           )}
         </div>

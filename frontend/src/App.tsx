@@ -8,7 +8,7 @@ import {
 import { api, jam, rupiah, type PublicBooking, type ScheduleDay } from './api'
 import { heroImage } from './assets/hero'
 import { ballImage } from './assets/ball'
-import { CountUp, PitchLines, Reveal, SectionLabel } from './ui'
+import { CountUp, NumberField, PitchLines, Reveal, SectionLabel, hourPairError } from './ui'
 import TarifView from './admin/TarifView'
 import MemberView from './admin/MemberView'
 import SettingsView from './admin/SettingsView'
@@ -434,8 +434,8 @@ function AdminView({ onLogout }: { onLogout: () => void }) {
   const reportQuery = useQuery({ queryKey: ['report'], queryFn: () => api.report() })
   const venueQuery = useQuery({ queryKey: ['venue'], queryFn: api.venue })
   const [error, setError] = useState('')
-  const [blockForm, setBlockForm] = useState({ field_id: 0, date: '', start_hour: 8, end_hour: 10 })
-  const [manualForm, setManualForm] = useState({ field_id: 0, customer_name: '', customer_wa: '', date: '', start_hour: 19, end_hour: 21 })
+  const [blockForm, setBlockForm] = useState<{ field_id: number; date: string; start_hour: number | null; end_hour: number | null }>({ field_id: 0, date: '', start_hour: 8, end_hour: 10 })
+  const [manualForm, setManualForm] = useState<{ field_id: number; customer_name: string; customer_wa: string; date: string; start_hour: number | null; end_hour: number | null }>({ field_id: 0, customer_name: '', customer_wa: '', date: '', start_hour: 19, end_hour: 21 })
 
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: ['admin-bookings'] })
@@ -610,19 +610,17 @@ function AdminView({ onLogout }: { onLogout: () => void }) {
                 <input type="date" className="ak-input" value={blockForm.date}
                   onChange={(e) => setBlockForm({ ...blockForm, date: e.target.value })} />
               </label>
-              <label className="flex flex-col gap-1">
-                <span className="ak-label">Jam mulai</span>
-                <input type="number" min={0} max={23} className="ak-input" value={blockForm.start_hour}
-                  onChange={(e) => setBlockForm({ ...blockForm, start_hour: Number(e.target.value) })} />
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="ak-label">Jam selesai</span>
-                <input type="number" min={1} max={24} className="ak-input" value={blockForm.end_hour}
-                  onChange={(e) => setBlockForm({ ...blockForm, end_hour: Number(e.target.value) })} />
-              </label>
+              <NumberField label="Jam mulai" value={blockForm.start_hour} onChange={(v) => setBlockForm({ ...blockForm, start_hour: v })} min={0} max={23} />
+              <NumberField label="Jam selesai" value={blockForm.end_hour} onChange={(v) => setBlockForm({ ...blockForm, end_hour: v })} min={1} max={24} />
             </div>
             <button className="ak-btn ak-btn-ink mt-3"
-              onClick={() => act.mutate(() => api.createBlock({ ...blockForm, field_id: blockForm.field_id || fields[0]?.id || 0, reason: 'maintenance' }))}>
+              onClick={() => {
+                if (!blockForm.date) { setError('Tanggal kunci slot wajib diisi.'); return }
+                const pairError = hourPairError(blockForm.start_hour, blockForm.end_hour)
+                if (pairError) { setError(pairError); return }
+                setError('')
+                act.mutate(() => api.createBlock({ field_id: blockForm.field_id || fields[0]?.id || 0, date: blockForm.date, start_hour: blockForm.start_hour!, end_hour: blockForm.end_hour!, reason: 'maintenance' }))
+              }}>
               <Lock size={14} /> Kunci Slot
             </button>
           </section>
@@ -654,19 +652,19 @@ function AdminView({ onLogout }: { onLogout: () => void }) {
                 <input placeholder="08…" className="ak-input" value={manualForm.customer_wa}
                   onChange={(e) => setManualForm({ ...manualForm, customer_wa: e.target.value })} />
               </label>
-              <label className="flex flex-col gap-1">
-                <span className="ak-label">Jam mulai</span>
-                <input type="number" min={0} max={23} className="ak-input" value={manualForm.start_hour}
-                  onChange={(e) => setManualForm({ ...manualForm, start_hour: Number(e.target.value) })} />
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="ak-label">Jam selesai</span>
-                <input type="number" min={1} max={24} className="ak-input" value={manualForm.end_hour}
-                  onChange={(e) => setManualForm({ ...manualForm, end_hour: Number(e.target.value) })} />
-              </label>
+              <NumberField label="Jam mulai" value={manualForm.start_hour} onChange={(v) => setManualForm({ ...manualForm, start_hour: v })} min={0} max={23} />
+              <NumberField label="Jam selesai" value={manualForm.end_hour} onChange={(v) => setManualForm({ ...manualForm, end_hour: v })} min={1} max={24} />
             </div>
             <button className="ak-btn ak-btn-primary mt-3"
-              onClick={() => act.mutate(() => api.manualBooking({ ...manualForm, field_id: manualForm.field_id || fields[0]?.id || 0 }))}>
+              onClick={() => {
+                if (!manualForm.customer_name.trim()) { setError('Nama pemesan wajib diisi.'); return }
+                if (!manualForm.customer_wa.trim()) { setError('Nomor WhatsApp pemesan wajib diisi.'); return }
+                if (!manualForm.date) { setError('Tanggal booking wajib diisi.'); return }
+                const pairError = hourPairError(manualForm.start_hour, manualForm.end_hour)
+                if (pairError) { setError(pairError); return }
+                setError('')
+                act.mutate(() => api.manualBooking({ ...manualForm, start_hour: manualForm.start_hour!, end_hour: manualForm.end_hour!, field_id: manualForm.field_id || fields[0]?.id || 0 }))
+              }}>
               Tambah Booking
             </button>
           </section>
