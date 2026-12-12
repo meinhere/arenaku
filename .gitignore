@@ -1,0 +1,29 @@
+# Dependensi
+backend/vendor/
+frontend/node_modules/
+
+# Lingkungan & rahasia
+backend/.env
+frontend/.env
+*.env
+!.env.example
+!backend/.env.example
+!frontend/.env.example
+
+# Database lokal
+backend/database/*.sqlite
+
+# Build & cache
+frontend/dist/
+backend/bootstrap/cache/*.php
+backend/storage/framework/cache/data/*
+backend/storage/framework/sessions/*
+backend/storage/framework/views/*
+backend/storage/logs/*.log
+backend/.phpunit.result.cache
+backend/phpunit.xml.bak
+
+# Editor & OS
+.vscode/
+.idea/
+.DS_Store

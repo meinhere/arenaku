@@ -1,0 +1,115 @@
+# Arsitektur ArenaKu
+
+Dokumen ini merangkum skema database, aturan anti double-booking, penanganan
+skenario bug, dan cara testing. Acuan lengkapnya adalah dokumen arsitektur
+demo ArenaKu yang menjadi dasar pembangunan versi produksi ini.
+
+## 1. Skema database
+
+Satu database, isolasi per venue dengan `venue_id` (multi-tenant ringan). Uang
+disimpan sebagai **integer rupiah** (tanpa float). Tanggal dan jam dipisah
+(`date` + jam integer) karena slot selalu dalam satu hari operasional venue.
+Semua waktu dalam zona `Asia/Jakarta`.
+
+| Tabel | Isi penting |
+|---|---|
+| `venues` | name, slug, address, whatsapp_admin, dp_percent (default 50), hold_minutes (default 60), timezone |
+| `settings` | pasangan kunci-nilai per venue (mis. `payment_instructions`) |
+| `fields` | venue_id, name, surface, is_active (soft delete) |
+| `operating_hours` | field_id, day_of_week (0=Minggu..6=Sabtu), open_hour, close_hour (eksklusif, maks 24) |
+| `price_rules` | field_id, day_type (weekday/weekend), start_hour, end_hour, price_per_hour |
+| `customers` | venue_id, name, phone_wa (format 62…), unik per venue (soft delete) |
+| `bookings` | code unik, date, start_hour, end_hour, total_amount & dp_amount (snapshot), status, hold_expires_at, source |
+| `booking_slots` | satu baris per jam yang ditempati; `active` + `slot_key` unik (kunci anti bentrok) |
+| `payments` | kind (dp/settlement/refund), amount, method, paid_at, recorded_by |
+| `members` | venue_id, customer_id, team_name, tier, active_from, active_until |
+| `member_schedules` | member_id, field_id, day_of_week, start_hour, end_hour, valid_from, valid_until |
+| `slot_blocks` | field_id, date, start_hour, end_hour, reason (maintenance/event) |
+| `audit_logs` | venue_id, actor, action, entity, entity_id, before, after |
+| `users` | admin (Sanctum) |
+
+Status booking: `hold` → `confirmed` (DP terkonfirmasi) → `completed`/`no_show`;
+`cancelled` (dibatalkan admin) dan `expired` (hold kedaluwarsa) membebaskan slot.
+
+Foreign key transaksi memakai `RESTRICT` agar booking/pembayaran tidak hilang
+karena lapangan atau pelanggan dihapus; `fields` dan `customers` memakai soft delete.
+
+## 2. Anti double-booking dua lapis
+
+1. **Pemeriksaan di aplikasi** (`BookingService::assertNoConflict`) di dalam
+   transaksi DB dengan `lockForUpdate` pada baris lapangan: slot aktif lain,
+   blokir maintenance/event, dan jadwal rutin member.
+2. **Constraint database**: `booking_slots.slot_key` berisi
+   `"{field_id}|{date}|{hour}"` untuk slot aktif dan `NULL` untuk slot yang
+   sudah dilepas, dengan indeks `UNIQUE`. SQLite dan MySQL sama-sama
+   mengizinkan banyak nilai NULL dalam indeks unik, sehingga pendekatan ini
+   portabel tanpa generated column khusus MySQL atau partial index khusus
+   SQLite/PostgreSQL. Bila dua request bersamaan lolos pemeriksaan pertama,
+   insert yang kalah gagal di database dan diterjemahkan menjadi HTTP 409
+   "Slot baru saja diambil orang lain", bukan error 500.
+
+Booking multi-jam = satu baris `booking_slots` per jam. Query grid jadwal
+tinggal membaca slot aktif per tanggal; laporan okupansi adalah agregasi
+langsung dari baris slot.
+
+## 3. Penanganan skenario bug
+
+| Masalah | Penanganan di kode |
+|---|---|
+| Dua orang booking slot sama bersamaan | Transaksi + constraint unik `slot_key`; yang kalah menerima 409 dengan pesan jelas |
+| Hold tidak dibayar DP | `hold_expires_at` = sekarang + `hold_minutes`; command `bookings:sweep-expired` (scheduler per menit) melepasnya, dan grid jadwal juga menyapu saat dimuat |
+| Booking waktu lampau / jam selesai ≤ mulai | Validasi server (FormRequest + service): tanggal ≥ hari ini, untuk hari ini jam mulai > jam sekarang, durasi 1–4 jam berurutan |
+| Jam di luar operasional / melewati jam tutup | Validasi terhadap `operating_hours` hari tersebut |
+| Nomor WA asal-asalan | `PhoneNumber`: normalisasi ke 62…, validasi pola seluler Indonesia; booking tetap tercatat walau WA gagal terkirim |
+| DP tercatat dua kali / melebihi total | `confirmDp` idempoten (klik dua kali tidak menggandakan); total pembayaran divalidasi ≤ `total_amount`; refund ≤ jumlah terbayar |
+| Admin membatalkan booking ber-DP | Status `cancelled`, slot dilepas (`active=false`, `slot_key=NULL`), refund tercatat terpisah di `payments`, audit log mencatat pelaku & waktu |
+| Jadwal rutin member bentrok | `member_schedules` diperiksa saat booking publik dibuat dan saat member baru ditambahkan; publik melihat slot sebagai "member rutin" |
+| Perubahan tarif di tengah jalan | Harga dihitung server-side dari `price_rules` dan disimpan sebagai snapshot di booking; perubahan tarif tidak mengubah booking lama |
+| Venue tutup mendadak | `slot_blocks` (maintenance/event) menolak booking dan tampil di grid |
+| Jam operasional lintas tengah malam | Didukung sampai jam tutup 24.00; slot tidak melewati tanggal (keputusan desain) |
+| Data demo vs data asli | Seeder demo terpisah (`DemoSeeder`); produksi menjalankan migrasi tanpa seeder |
+| HP admin offline | Frontend menampilkan status terakhir dari server; server tetap sumber kebenaran saat online lagi |
+
+Semua pesan error pengguna berbahasa Indonesia dan menjelaskan tindakan
+berikutnya (422 untuk validasi, 409 untuk konflik slot, 401 untuk auth).
+
+## 4. Testing
+
+```bash
+cd backend && php artisan test
+```
+
+`tests/Feature/BookingTest.php` (RefreshDatabase, SQLite in-memory) mencakup:
+
+- booking sukses menghitung tarif malam weekday 2 jam = Rp260.000 dan DP 50%
+- booking bentrok ditolak 409
+- constraint database menolak insert slot ganda secara langsung
+- hold kedaluwarsa melepas slot (command sweep) lalu slot bisa dipesan lagi
+- validasi WA dan `end_hour > start_hour`
+- kode booking unik dan bisa dicek via `GET /api/bookings/{code}`
+- konfirmasi DP idempoten; pembayaran melebihi tagihan ditolak; pelunasan pas diterima
+- DP tidak melebihi total; snapshot harga tidak berubah saat tarif diubah
+- jadwal member mengunci slot publik (grid berstatus `member`); member baru bentrok ditolak
+- pembatalan membebaskan slot dan menulis audit log
+- login admin + endpoint terproteksi 401 tanpa token
+- blokir maintenance menolak booking
+
+Checklist manual sebelum demo ke klien:
+
+1. Buka jadwal dari HP: 7 hari tampil, warna status dan tarif benar.
+2. Booking 2 jam sebagai pelanggan → terima kode → pesan WA terformat rapi.
+3. Coba booking slot yang sama dari perangkat lain → ditolak 409 dengan pesan jelas.
+4. Admin: konfirmasi DP → status terkonfirmasi; lunasi → tunggakan hilang.
+5. Biarkan satu hold kedaluwarsa → slot kembali kosong.
+6. Kunci slot maintenance → publik tidak bisa memilihnya.
+7. Laporan: pendapatan & okupansi sesuai data yang baru dibuat.
+8. Muat ulang halaman → data tetap ada.
+
+## 5. Dari repo ini ke klien nyata
+
+1. Ganti brand & data: nama venue, lapangan, tarif, nomor WA lewat panel admin/pengaturan.
+2. Buat akun admin klien, matikan seeder demo, ganti kata sandi.
+3. Domain + HTTPS, cron scheduler, backup database harian, monitor uptime sederhana.
+4. Latih admin 30 menit: konfirmasi DP, kunci slot, jadwal member, baca laporan.
+5. Upgrade berbayar berikutnya: payment gateway di akun merchant klien,
+   WhatsApp Business API resmi, multi-venue.
