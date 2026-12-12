@@ -3,9 +3,10 @@
 # (Render menyuntikkan PORT; HF Spaces memakai 7860 dari Dockerfile.hf).
 {
 	frankenphp {
-		# Mode klasik (bukan worker): aman untuk semua pola Laravel,
-		# 4 thread cukup untuk skala satu venue di 512 MB RAM.
-		num_threads 4
+		# Mode klasik (bukan worker): aman untuk semua pola Laravel.
+		# 2 thread: di instance 0,1 CPU thread lebih banyak tidak menambah
+		# throughput, hanya menambah tekanan memori saat burst bersamaan.
+		num_threads 2
 	}
 	auto_https off
 }

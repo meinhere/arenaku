@@ -1,9 +1,11 @@
-# Deploy ArenaKu Gratis Tanpa Kartu: Hugging Face Spaces + Neon + Vercel
+# Deploy ArenaKu: Hugging Face Spaces + Neon + Vercel
 
-Jalur ini menggantikan Render (yang meminta kartu kredit untuk verifikasi
-akun) dengan **Hugging Face Spaces** sebagai host backend. Hugging Face
-tidak meminta kartu untuk Space gratis. Arsitekturnya sama seperti kit
-Render:
+> **Catatan 2026-12-13:** Hugging Face kini mewajibkan paid plan (PRO
+> $9/bulan untuk akun personal) untuk membuat Space Docker, jadi jalur
+> ini **tidak lagi gratis**. Kit-nya dipertahankan sebagai alternatif
+> berbayar; jalur aktif saat ini adalah Render (lihat DEPLOY-RENDER.md).
+
+Arsitekturnya sama seperti kit Render:
 
 - **Backend** Laravel (FrankenPHP dalam Docker) berjalan di HF Space,
   mendengarkan port 7860 sebagai user non-root.
