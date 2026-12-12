@@ -41,8 +41,10 @@ class AuthController extends Controller
         $user = User::where('email', $data['email'])->first();
         // Hash dummy: bcrypt tetap dijalankan walau email tidak terdaftar,
         // supaya waktu respons tidak membocorkan email mana yang terdaftar.
+        // Hash::check dihitung di luar kondisi agar tidak ter-short-circuit oleh !$user.
         $hash = $user?->password ?? '$2y$12$usesomesillystringfore7hnbRJHxXVLeakoG8K30oukPsA.ztMG';
-        if (! $user || ! Hash::check($data['password'], $hash)) {
+        $passwordOk = Hash::check($data['password'], $hash);
+        if (! $user || ! $passwordOk) {
             RateLimiter::hit($throttleKey, self::LOGIN_DECAY_SECONDS);
             return response()->json(['message' => 'Email atau kata sandi salah.'], 401);
         }
