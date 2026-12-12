@@ -38,10 +38,18 @@ return [
             'database' => env('DB_DATABASE', database_path('database.sqlite')),
             'prefix' => '',
             'foreign_key_constraints' => env('DB_FOREIGN_KEYS', true),
-            'busy_timeout' => null,
-            'journal_mode' => null,
-            'synchronous' => null,
-            'transaction_mode' => 'DEFERRED',
+            // Tahan lock contention: penulis menunggu hingga 5 detik (bukan
+            // langsung gagal "database is locked") dan WAL membiarkan pembaca
+            // berjalan bersamaan dengan satu penulis. Audit 12 Des 2026:
+            // tanpa ini 9 dari 39 booking konkuren gagal 500 di SQLite.
+            'busy_timeout' => (int) env('DB_BUSY_TIMEOUT', 5000),
+            'journal_mode' => env('DB_JOURNAL_MODE', 'WAL'),
+            'synchronous' => env('DB_SYNCHRONOUS', 'NORMAL'),
+            // IMMEDIATE: transaksi mengambil write lock di awal sehingga
+            // busy_timeout benar-benar berlaku dan penulis terserialisasi
+            // rapi. DEFERRED gagal upgrade lock (SQLITE_BUSY_SNAPSHOT)
+            // tanpa menunggu — terukur 20/39 booking konkuren 503.
+            'transaction_mode' => env('DB_TRANSACTION_MODE', 'IMMEDIATE'),
         ],
 
         'mysql' => [

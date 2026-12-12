@@ -5,6 +5,7 @@ use App\Models\AuditLog;
 use App\Models\Setting;
 use App\Models\Venue;
 use App\Services\PhoneNumber;
+use App\Services\ScheduleCache;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -41,6 +42,7 @@ class SettingsController extends Controller
         if (array_key_exists('payment_instructions', $data)) {
             Setting::updateOrCreate(['venue_id'=>$venue->id,'key'=>'payment_instructions'], ['value'=>$data['payment_instructions']]);
         }
+        app(ScheduleCache::class)->bump($venue->id);
         AuditLog::record($venue->id, $request->user()->email, 'settings.updated', 'venue', $venue->id, $before, $data);
         return $this->show();
     }

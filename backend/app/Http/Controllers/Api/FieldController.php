@@ -5,6 +5,7 @@ use App\Models\AuditLog;
 use App\Models\Field;
 use App\Models\Venue;
 use Illuminate\Http\JsonResponse;
+use App\Services\ScheduleCache;
 use Illuminate\Http\Request;
 class FieldController extends Controller
 {
@@ -25,6 +26,7 @@ class FieldController extends Controller
         for ($d = 0; $d < 7; $d++) {
             $field->operatingHours()->create(['day_of_week'=>$d,'open_hour'=>$data['open_hour']??8,'close_hour'=>$data['close_hour']??23]);
         }
+        app(ScheduleCache::class)->bump($venue->id);
         AuditLog::record($venue->id, $request->user()->email, 'field.created', 'field', $field->id, null, ['name'=>$field->name]);
         return response()->json(['field' => $field->load(['operatingHours','priceRules'])], 201);
     }
@@ -43,6 +45,7 @@ class FieldController extends Controller
                 'close_hour' => $data['close_hour'] ?? $field->operatingHours()->first()?->close_hour ?? 23,
             ]);
         }
+        app(ScheduleCache::class)->bump($field->venue_id);
         AuditLog::record($field->venue_id, $request->user()->email, 'field.updated', 'field', $field->id, $before, $field->only(['name','surface','is_active']));
         return response()->json(['field' => $field->fresh(['operatingHours','priceRules'])]);
     }
@@ -50,6 +53,7 @@ class FieldController extends Controller
     {
         // Soft delete: data transaksi lama tetap utuh.
         $field->delete();
+        app(ScheduleCache::class)->bump($field->venue_id);
         AuditLog::record($field->venue_id, $request->user()->email, 'field.deleted', 'field', $field->id);
         return response()->json(['message' => 'Lapangan dihapus.']);
     }

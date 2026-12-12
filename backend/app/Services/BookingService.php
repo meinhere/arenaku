@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Exceptions\DatabaseBusyException;
 use App\Exceptions\SlotConflictException;
 use App\Models\AuditLog;
 use App\Models\Booking;
@@ -12,7 +13,11 @@ use App\Models\Payment;
 use App\Models\User;
 use App\Models\Venue;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\DeadlockException;
 use Illuminate\Database\QueryException;
+use PDOException;
+use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -27,7 +32,10 @@ use InvalidArgumentException;
  */
 class BookingService
 {
-    public function __construct(private PricingService $pricing) {}
+    /** Jumlah percobaan transaksi saat database terkunci/deadlock. */
+    private const TX_ATTEMPTS = 3;
+
+    public function __construct(private PricingService $pricing, private ScheduleCache $scheduleCache) {}
 
     /**
      * Buat booking baru (hold untuk publik, confirmed untuk admin bila $confirmNow).
@@ -74,17 +82,31 @@ class BookingService
         }
 
         // Tabrakan kode booking (sangat jarang) diulang dengan kode baru;
-        // tabrakan slot diterjemahkan menjadi SlotConflictException (HTTP 409).
+        // tabrakan slot diterjemahkan menjadi SlotConflictException (HTTP 409);
+        // lock/deadlock yang bertahan setelah retry transaksi menjadi
+        // DatabaseBusyException (HTTP 503), bukan 500 mentah.
         $attempt = 0;
         while (true) {
             try {
-                return $this->createBookingTransaction($venue, $field, $customerName, $wa, $bookingDate, $startHour, $endHour, $source, $actor, $confirmNow, $note, $total, $dp);
-            } catch (QueryException $e) {
+                $booking = $this->createBookingTransaction($venue, $field, $customerName, $wa, $bookingDate, $startHour, $endHour, $source, $actor, $confirmNow, $note, $total, $dp);
+                $this->scheduleCache->bump($venue->id);
+                return $booking;
+            } catch (PDOException $e) {
                 if ($this->isUniqueViolation($e) && $this->isCodeCollision($e) && ++$attempt < 3) {
                     continue;
                 }
                 if ($this->isUniqueViolation($e)) {
                     throw new SlotConflictException('Slot baru saja diambil orang lain. Silakan pilih jam lain.');
+                }
+                if ($this->isLockContention($e)) {
+                    // Retry luar dengan backoff singkat: transaksi sudah
+                    // dicoba 3x di dalam; jeda acak kecil memecah kerumunan
+                    // penulis yang gagal bersamaan sebelum menyerah 503.
+                    if (++$attempt < 3) {
+                        usleep(random_int(30, 120) * 1000);
+                        continue;
+                    }
+                    throw new DatabaseBusyException;
                 }
                 throw $e;
             }
@@ -95,7 +117,7 @@ class BookingService
         Venue $venue, Field $field, string $customerName, string $wa, CarbonImmutable $bookingDate,
         int $startHour, int $endHour, string $source, ?User $actor, bool $confirmNow, ?string $note, int $total, int $dp
     ): Booking {
-        return DB::transaction(function () use ($venue, $field, $customerName, $wa, $bookingDate, $startHour, $endHour, $source, $actor, $confirmNow, $note, $total, $dp) {
+        return $this->withWriteLock(fn () => DB::transaction(function () use ($venue, $field, $customerName, $wa, $bookingDate, $startHour, $endHour, $source, $actor, $confirmNow, $note, $total, $dp) {
                 // Kunci baris lapangan agar pemeriksaan konflik konsisten dalam transaksi.
                 Field::whereKey($field->id)->lockForUpdate()->first();
 
@@ -142,13 +164,13 @@ class BookingService
                 ]);
 
             return $booking->load(['field', 'customer', 'slots']);
-        });
+        }, self::TX_ATTEMPTS));
     }
 
     /** Konfirmasi DP: catat pembayaran DP (idempoten) dan ubah status menjadi confirmed. */
     public function confirmDp(Booking $booking, User $actor, string $method = 'transfer'): Booking
     {
-        return DB::transaction(function () use ($booking, $actor, $method) {
+        $result = $this->transact(function () use ($booking, $actor, $method) {
             $booking = Booking::whereKey($booking->id)->lockForUpdate()->firstOrFail();
             if ($booking->status === 'confirmed' && $booking->paidAmount() >= $booking->dp_amount) {
                 return $booking; // idempoten: klik dua kali tidak menggandakan pembayaran
@@ -165,6 +187,8 @@ class BookingService
             AuditLog::record($booking->venue_id, $actor->email, 'booking.dp_confirmed', 'booking', $booking->id, $before, ['status' => 'confirmed']);
             return $booking->fresh(['field', 'customer', 'payments']);
         });
+        $this->scheduleCache->bump($result->venue_id);
+        return $result;
     }
 
     /** Catat pembayaran (pelunasan/refund). Total pembayaran tidak boleh melebihi tagihan. */
@@ -173,7 +197,7 @@ class BookingService
         if ($amount <= 0) {
             throw new InvalidArgumentException('Jumlah pembayaran harus lebih dari 0.');
         }
-        return DB::transaction(function () use ($booking, $kind, $amount, $method, $actor) {
+        return $this->transact(function () use ($booking, $kind, $amount, $method, $actor) {
             $booking = Booking::whereKey($booking->id)->lockForUpdate()->firstOrFail();
             $this->recordPaymentInternal($booking, $kind, $amount, $method, $actor);
             AuditLog::record($booking->venue_id, $actor->email, 'payment.recorded', 'booking', $booking->id, null, [
@@ -201,7 +225,7 @@ class BookingService
     /** Batalkan booking dan bebaskan slotnya. */
     public function cancel(Booking $booking, ?User $actor, string $reason = 'cancelled'): Booking
     {
-        return DB::transaction(function () use ($booking, $actor, $reason) {
+        $result = $this->transact(function () use ($booking, $actor, $reason) {
             $booking = Booking::whereKey($booking->id)->lockForUpdate()->firstOrFail();
             if (in_array($booking->status, ['cancelled', 'expired'], true)) {
                 return $booking;
@@ -214,6 +238,69 @@ class BookingService
             AuditLog::record($booking->venue_id, $actor?->email ?? 'system', 'booking.'.$booking->status, 'booking', $booking->id, $before, ['status' => $booking->status]);
             return $booking->fresh(['field', 'customer', 'payments']);
         });
+        $this->scheduleCache->bump($result->venue_id);
+        return $result;
+    }
+
+    /**
+     * Serialisasi penulis khusus SQLite.
+     *
+     * Transaksi DEFERRED SQLite gagal upgrade lock (SQLITE_BUSY_SNAPSHOT)
+     * tanpa memanggil busy handler, dan transaction_mode=IMMEDIATE hanya
+     * dihormati PHP >= 8.4. Pada deployment satu server, file lock aplikasi
+     * mengubah rebutan penulis menjadi antrean rapi: transaksi berjalan
+     * tanpa kontensi, retry tinggal menjadi jaring pengaman. Di MySQL
+     * lock baris sudah cukup, helper ini tidak melakukan apa-apa.
+     */
+    private function withWriteLock(callable $callback): mixed
+    {
+        if (DB::connection()->getDriverName() !== 'sqlite') {
+            return $callback();
+        }
+        $lock = Cache::store('file')->lock('arenaku:booking-write', 15);
+        try {
+            return $lock->block(10, $callback);
+        } catch (LockTimeoutException) {
+            throw new DatabaseBusyException;
+        }
+    }
+
+    /**
+     * Transaksi dengan retry terbatas untuk lock/deadlock.
+     * DB::transaction dengan attempts>1 mengulang transaksi saat exception
+     * terdeteksi sebagai konkurensi (SQLite "database is locked", MySQL
+     * deadlock 1213 / lock wait timeout 1205). Bila tetap gagal setelah
+     * retry, kegagalan diterjemahkan menjadi DatabaseBusyException (503).
+     */
+    private function transact(callable $callback): mixed
+    {
+        $attempt = 0;
+        while (true) {
+            try {
+                return $this->withWriteLock(fn () => DB::transaction($callback, self::TX_ATTEMPTS));
+            } catch (PDOException $e) {
+                if (! $this->isLockContention($e)) {
+                    throw $e;
+                }
+                if (++$attempt >= 3) {
+                    throw new DatabaseBusyException;
+                }
+                usleep(random_int(30, 120) * 1000);
+            }
+        }
+    }
+
+    private function isLockContention(PDOException $e): bool
+    {
+        if ($e instanceof DeadlockException) {
+            return true;
+        }
+        $msg = $e->getMessage();
+        return str_contains($msg, 'database is locked')
+            || str_contains($msg, 'database table is locked')
+            || str_contains($msg, 'Deadlock found')
+            || str_contains($msg, 'Lock wait timeout')
+            || in_array((string) $e->getCode(), ['40001', '1213', '1205'], true);
     }
 
     /** Lepas semua hold yang kedaluwarsa; mengembalikan jumlah booking yang dilepas. */
@@ -302,7 +389,7 @@ class BookingService
         return $code;
     }
 
-    private function isUniqueViolation(QueryException $e): bool
+    private function isUniqueViolation(PDOException $e): bool
     {
         $msg = $e->getMessage();
         return str_contains($msg, 'UNIQUE constraint failed')
@@ -310,7 +397,7 @@ class BookingService
             || (string) $e->getCode() === '23000';
     }
 
-    private function isCodeCollision(QueryException $e): bool
+    private function isCodeCollision(PDOException $e): bool
     {
         $msg = $e->getMessage();
         return str_contains($msg, 'bookings.code')

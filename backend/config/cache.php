@@ -19,6 +19,23 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Rate Limiter Store
+    |--------------------------------------------------------------------------
+    |
+    | Store khusus hitungan rate limiter. Default 'file': pada deployment
+    | satu server (termasuk SQLite) hitungan limiter tidak ikut berebut
+    | write lock dengan transaksi booking — audit 12 Des 2026 menunjukkan
+    | limiter di store database SQLite menghasilkan 500 "database is
+    | locked" saat balapan booking. Untuk multi-server, set
+    | CACHE_LIMITER=database (MySQL) atau redis agar hitungan konsisten
+    | antar-instance.
+    |
+    */
+
+    'limiter' => env('CACHE_LIMITER', 'file'),
+
+    /*
+    |--------------------------------------------------------------------------
     | Cache Stores
     |--------------------------------------------------------------------------
     |

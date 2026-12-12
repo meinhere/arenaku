@@ -5,6 +5,7 @@ use App\Models\AuditLog;
 use App\Models\Field;
 use App\Models\SlotBlock;
 use Illuminate\Http\JsonResponse;
+use App\Services\ScheduleCache;
 use Illuminate\Http\Request;
 class SlotBlockController extends Controller
 {
@@ -26,12 +27,15 @@ class SlotBlockController extends Controller
         ]);
         $data['created_by'] = $request->user()->id;
         $block = SlotBlock::create($data);
+        app(ScheduleCache::class)->bump(Field::find($data['field_id'])?->venue_id ?? 0);
         AuditLog::record(Field::find($data['field_id'])?->venue_id, $request->user()->email, 'slot_block.created', 'slot_block', $block->id, null, $data);
         return response()->json(['slot_block' => $block], 201);
     }
     public function destroy(Request $request, SlotBlock $slotBlock): JsonResponse
     {
+        $venueId = $slotBlock->field?->venue_id ?? 0;
         $slotBlock->delete();
+        app(ScheduleCache::class)->bump($venueId);
         return response()->json(['message' => 'Blokir slot dihapus.']);
     }
 }

@@ -29,4 +29,11 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
         );
+        // Database terkunci setelah retry: 503 jujur, bukan 500 mentah.
+        $exceptions->render(function (\App\Exceptions\DatabaseBusyException $e, Request $request) {
+            if ($request->is('api/*') || $request->expectsJson()) {
+                return response()->json(['message' => $e->getMessage()], 503)
+                    ->header('Retry-After', '2');
+            }
+        });
     })->create();

@@ -128,6 +128,13 @@ token ditolak, token kedaluwarsa ditolak, mutasi tanpa header CSRF ditolak (403)
 header keamanan + HSTS, CORS hanya origin resmi, dan penolakan seeder demo di
 produksi tanpa kata sandi kuat.
 
+Test performa & konkurensi (`SchedulePerformanceTest`, `ConcurrencyTest`)
+mengunci hasil audit fundamental: grid jadwal 7 hari di bawah 15 query
+(terukur 12 dingin, 3 saat cache hangat; sebelumnya 139), cache jadwal batal
+segera setelah booking/tarif berubah, balapan 12 proses ke slot yang sama
+menghasilkan tepat satu pemenang, dan lock database menghasilkan 503 yang
+rapi — bukan 500. Total 36 test hijau.
+
 Build frontend:
 
 ```bash

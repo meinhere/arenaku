@@ -5,6 +5,7 @@ use App\Models\AuditLog;
 use App\Models\Field;
 use App\Models\PriceRule;
 use Illuminate\Http\JsonResponse;
+use App\Services\ScheduleCache;
 use Illuminate\Http\Request;
 class PriceRuleController extends Controller
 {
@@ -17,6 +18,7 @@ class PriceRuleController extends Controller
             'price_per_hour' => ['required','integer','min:0'],
         ]);
         $rule = $field->priceRules()->create($data);
+        app(ScheduleCache::class)->bump($field->venue_id);
         AuditLog::record($field->venue_id, $request->user()->email, 'price_rule.created', 'price_rule', $rule->id, null, $data);
         return response()->json(['price_rule' => $rule], 201);
     }
@@ -30,12 +32,15 @@ class PriceRuleController extends Controller
         ]);
         $before = $priceRule->only(['day_type','start_hour','end_hour','price_per_hour']);
         $priceRule->update($data);
+        app(ScheduleCache::class)->bump($priceRule->field->venue_id);
         AuditLog::record($priceRule->field->venue_id, $request->user()->email, 'price_rule.updated', 'price_rule', $priceRule->id, $before, $data);
         return response()->json(['price_rule' => $priceRule]);
     }
     public function destroy(Request $request, PriceRule $priceRule): JsonResponse
     {
+        $venueId = $priceRule->field->venue_id;
         $priceRule->delete();
+        app(ScheduleCache::class)->bump($venueId);
         return response()->json(['message' => 'Aturan tarif dihapus.']);
     }
 }

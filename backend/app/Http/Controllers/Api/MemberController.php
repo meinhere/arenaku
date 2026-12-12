@@ -6,6 +6,7 @@ use App\Models\Customer;
 use App\Models\Member;
 use App\Models\Venue;
 use App\Services\PhoneNumber;
+use App\Services\ScheduleCache;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -58,6 +59,7 @@ class MemberController extends Controller
                 'valid_from'=>$data['active_from'],'valid_until'=>$data['active_until'],
             ]);
         }
+        app(ScheduleCache::class)->bump($venue->id);
         AuditLog::record($venue->id, $request->user()->email, 'member.created', 'member', $member->id, null, ['team_name'=>$member->team_name]);
         return response()->json(['member' => $member->load(['customer','schedules'])], 201);
     }
@@ -127,12 +129,14 @@ class MemberController extends Controller
         } elseif (isset($data['active_from']) || isset($data['active_until'])) {
             $member->schedules()->update(['valid_from' => $activeFrom, 'valid_until' => $activeUntil]);
         }
+        app(ScheduleCache::class)->bump($member->venue_id);
         AuditLog::record($member->venue_id, $request->user()->email, 'member.updated', 'member', $member->id, $before, $member->only(['team_name','tier','active_from','active_until']));
         return response()->json(['member' => $member->fresh(['customer','schedules'])]);
     }
     public function destroy(Request $request, Member $member): JsonResponse
     {
         $member->delete();
+        app(ScheduleCache::class)->bump($member->venue_id);
         AuditLog::record($member->venue_id, $request->user()->email, 'member.deleted', 'member', $member->id);
         return response()->json(['message' => 'Member dihapus.']);
     }

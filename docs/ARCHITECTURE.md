@@ -107,6 +107,19 @@ login→admin→logout→token ditolak, token kedaluwarsa, CSRF header (403 tanp
 header), header keamanan + HSTS, CORS origin asing ditolak, throttle admin
 120/menit, dan penolakan seeder demo di produksi.
 
+`tests/Feature/SchedulePerformanceTest.php` mengunci perbaikan performa audit
+fundamental: grid jadwal 7 hari harus di bawah 15 query (sebelumnya 139),
+cache jadwal batal segera setelah booking/tarif berubah, dan ETag/304 bekerja.
+
+`tests/Feature/ConcurrencyTest.php` menjalankan balapan sungguhan terhadap
+database file: 12 proses anak (`pcntl_fork`) menembak slot yang sama bersamaan
+dan tepat satu yang menang (sisanya 409/503, tidak pernah 500, tepat satu slot
+aktif di database). Test kedua memegang write lock SQLite dari koneksi lain dan
+membuktikan booking menerima 503 yang rapi, lalu berhasil setelah lock lepas.
+Uji balapan HTTP penuh (24 request paralel ke server nyata) bisa diulang manual:
+jalankan `php artisan serve`, lalu tembakkan `POST /api/bookings` bersamaan
+dengan IP/WA berbeda ke slot yang sama — hasil yang benar: 1× 201, sisanya 409.
+
 Checklist manual sebelum demo ke klien:
 
 1. Buka jadwal dari HP: 7 hari tampil, warna status dan tarif benar.
@@ -144,7 +157,77 @@ Checklist manual sebelum demo ke klien:
   `ADMIN_PASSWORD` kuat; checklist lengkap di `docs/DEPLOYMENT.md`.
 - **Belum termasuk:** 2FA, RBAC multi-peran, CAPTCHA form publik.
 
-## 6. Dari repo ini ke klien nyata
+## 6. Keputusan arsitektur: stateless, caching, retry, SLO
+
+Bagian ini menulis keputusan yang sebelumnya hanya ada di implementasi
+(temuan audit fundamental 12 Des 2026).
+
+**Stateless vs stateful.** API bersifat stateless per request: autentikasi
+dibawa token Sanctum dalam cookie httpOnly, tidak ada session server yang
+harus menempel ke satu mesin, sehingga API bisa di-scale horizontal di
+belakang load balancer. Dua hal yang memang stateful dan disadari:
+
+- Rate limiter memakai store khusus (`CACHE_LIMITER`, default `file`):
+  pada satu server hitungannya tidak berebut write lock dengan transaksi
+  booking (store database di SQLite terbukti menghasilkan 500 saat balapan
+  booking). Untuk multi-server, set `CACHE_LIMITER=database` (MySQL) atau
+  redis agar hitungan konsisten antar-instance — konsekuensinya tiap
+  request membayar query cache, dapat diterima pada skala venue.
+- `lockForUpdate` pada baris lapangan menyerialisasi booking ke lapangan
+  yang sama di database. Ini pilihan sadar: integritas (nol double-booking)
+  diutamakan di atas throughput tulis per lapangan, yang untuk satu venue
+  futsal memang rendah (puluhan booking per hari, bukan ribuan per detik).
+
+**Caching jadwal.** Grid jadwal publik di-cache 45 detik per
+venue+lapangan+rentang (`ScheduleService`), dengan invalidasi versi
+(`ScheduleCache`): setiap mutasi yang mengubah grid — booking
+dibuat/dikonfirmasi/dibatalkan (termasuk sweep hold kedaluwarsa), blokir
+slot, member, tarif, lapangan, pengaturan — menaikkan nomor versi venue
+sehingga pembaca berikutnya langsung melihat grid segar. Respons jadwal
+juga membawa ETag + `Cache-Control: public, max-age=30` agar browser/CDN
+bisa revalidasi murah (304). Grid dibangun dengan bulk-load (±6 query
+untuk 7 hari), bukan query per jam.
+
+**Retry lock/deadlock.** Transaksi booking berjalan dengan retry terbatas
+(3 percobaan) untuk lock/deadlock — SQLite "database is locked" maupun
+MySQL deadlock 1213/lock wait 1205. SQLite dikonfigurasi WAL +
+`busy_timeout` 5 detik agar penulis menunggu, bukan langsung gagal.
+Bila lock bertahan setelah retry, API menjawab **503** dengan pesan jujur
+dan header `Retry-After`, bukan 500. Tabrakan slot tetap 409; tabrakan
+kode booking diulang dengan kode baru.
+
+**SLO target (skala satu venue, diukur di server produksi):**
+
+| Indikator | Target |
+|---|---|
+| p95 `GET /api/schedule` | < 300 ms |
+| p95 `POST /api/bookings` | < 500 ms |
+| Error rate (5xx) jam operasional | < 0,5% |
+| Ketersediaan jam operasional | 99,5% |
+| Double-booking | 0 (SLO integritas, ditegakkan constraint database) |
+
+Angka lokal terukur (SQLite, mesin bersama 1,5 vCPU, server 8 worker):
+
+| Pengukuran | Sebelum perbaikan | Sesudah perbaikan |
+|---|---|---|
+| Query grid jadwal 7 hari | 139 | 12 (dingin), 3 (cache hangat) |
+| p99 jadwal, 10 konkuren | 797 ms | 209 ms |
+| p99 jadwal, 25 konkuren | 2.010 ms | 499 ms |
+| p99 jadwal, 50 konkuren | 2.292 ms | 704 ms |
+| Booking slot berbeda, 39 @ 10 konkuren | 9× 500 (23% error) | 39× 201, 0 error |
+| Balapan 24 request slot sama | 1× 201, 23× 409 | 1× 201, 23× 409 (tetap) |
+
+Catatan jujur dari proses perbaikan: `transaction_mode=IMMEDIATE` hanya
+dihormati PHP ≥ 8.4, jadi di PHP 8.3 serialisasi penulis SQLite dilakukan
+file lock aplikasi (`BookingService::withWriteLock`) — tanpa itu transaksi
+DEFERRED gagal upgrade lock (SQLITE_BUSY_SNAPSHOT) tanpa menunggu
+busy_timeout. Rate limiter juga dipindah ke store `file` agar tidak ikut
+berebut write lock database aplikasi. SLO di atas adalah target yang harus
+diverifikasi di server produksi (MySQL/VPS), bukan klaim yang sudah
+terpenuhi di semua lingkungan. Monitoring SLO nyata (uptime + latensi)
+belum terpasang — itu langkah deployment klien pertama.
+
+## 7. Dari repo ini ke klien nyata
 
 1. Ganti brand & data: nama venue, lapangan, tarif, nomor WA lewat panel admin/pengaturan.
 2. Buat akun admin klien, matikan seeder demo, ganti kata sandi.
