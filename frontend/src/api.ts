@@ -115,7 +115,9 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     const firstField = firstEntry?.[0]
     const firstError = firstEntry ? (firstEntry[1] as string[])[0] : null
     const raw = (firstError as string) ?? body?.message ?? `Permintaan gagal (${res.status}).`
-    throw new Error(translateErrorMessage(raw, firstField))
+    const err = new Error(translateErrorMessage(raw, firstField)) as Error & { status: number }
+    err.status = res.status
+    throw err
   }
   return body as T
 }
@@ -126,6 +128,8 @@ export const api = {
     request<{ field: { id: number; name: string }; days: ScheduleDay[] }>(`/schedule?field_id=${fieldId}&days=7`),
   createBooking: (payload: { field_id: number; customer_name: string; customer_wa: string; date: string; start_hour: number; end_hour: number }) =>
     request<{ booking: PublicBooking; whatsapp_url: string }>('/bookings', { method: 'POST', body: JSON.stringify(payload) }),
+  lookupBooking: (code: string) =>
+    request<{ booking: PublicBooking }>(`/bookings/${encodeURIComponent(code)}`),
   login: (email: string, password: string) =>
     request<{ user: AdminUser }>('/admin/login', { method: 'POST', body: JSON.stringify({ email, password }) }),
   logout: () => request<{ message: string }>('/admin/logout', { method: 'POST', body: '{}' }),
