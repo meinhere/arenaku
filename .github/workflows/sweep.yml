@@ -2,7 +2,8 @@ name: Sweep hold kedaluwarsa
 
 # Render free tidak punya scheduler persisten, jadi sweep hold dipicu dari
 # GitHub Actions tiap 5 menit. Catatan jujur:
-# - Cron GitHub Actions bisa terlambat beberapa menit saat beban tinggi.
+# - Cron GitHub Actions bisa terlambat/dihilangkan saat beban tinggi
+#   (teramati: hanya ±2 run/hari yang benar-benar jalan).
 # - Workflow terjadwal dinonaktifkan otomatis bila repo 60 hari tanpa
 #   aktivitas; buka tab Actions dan aktifkan lagi bila berhenti.
 # Keterlambatan tidak fatal: backend juga menyapu hold kedaluwarsa secara
@@ -10,8 +11,14 @@ name: Sweep hold kedaluwarsa
 # slot yang kedaluwarsa tidak pernah tampil sebagai terisi.
 #
 # Secrets yang wajib diisi (Settings -> Secrets and variables -> Actions):
-# - SCHEDULER_SECRET : sama persis dengan env SCHEDULER_SECRET di Render
+# - SCHEDULER_SECRET: sama persis dengan env SCHEDULER_SECRET di Render
 # - ARENAKU_API_URL  : mis. https://arenaku-api.onrender.com
+#
+# Riwayat perbaikan 2026-12-17: run #10 gagal exit 22 karena curl kehabisan
+# retry saat backend bangun dari tidur (502 dari edge Render). Sekarang:
+# bangunkan dulu lewat /up dengan toleransi panjang, lalu POST sweep dengan
+# retry lebih sabar, dan cetak kode HTTP ke log agar kegagalan berikutnya
+# langsung terbaca penyebabnya.
 
 on:
   schedule:
@@ -21,8 +28,22 @@ on:
 jobs:
   sweep:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
+      - name: Bangunkan backend (toleransi cold start)
+        env:
+          ARENAKU_API_URL: ${{ secrets.ARENAKU_API_URL }}
+        run: |
+          if [ -z "$ARENAKU_API_URL" ]; then
+            echo "Secret ARENAKU_API_URL belum diisi." >&2
+            exit 1
+          fi
+          # /up tidak butuh secret. Retry panjang menahan cold start
+          # Render free yang kadang >60 detik dengan 502 sesaat.
+          curl -fsS --max-time 60 --retry 8 --retry-delay 20 --retry-all-errors \
+            "$ARENAKU_API_URL/up" || true
+          echo
+
       - name: Panggil endpoint sweep
         env:
           SCHEDULER_SECRET: ${{ secrets.SCHEDULER_SECRET }}
@@ -32,9 +53,22 @@ jobs:
             echo "Secrets SCHEDULER_SECRET / ARENAKU_API_URL belum diisi." >&2
             exit 1
           fi
-          # --retry menahan cold start Render free (bangun ~1 menit).
-          curl -fsS --max-time 120 --retry 3 --retry-delay 20 --retry-all-errors \
+          # Cetak kode HTTP + body ke log supaya kegagalan terbaca jelas:
+          # 403 = secret tidak cocok, 5xx = backend/Render bermasalah.
+          # --retry hanya untuk error jaringan/5xx (tanpa --retry-all-errors
+          # agar 403 langsung gagal cepat dan jelas).
+          code=$(curl -sS --max-time 120 --retry 5 --retry-delay 20 \
+            -o /tmp/sweep-body.json -w "%{http_code}" \
             -X POST "$ARENAKU_API_URL/api/internal/sweep-expired" \
             -H "X-Scheduler-Secret: $SCHEDULER_SECRET" \
-            -H "Accept: application/json"
-          echo
+            -H "Accept: application/json") || code="000"
+          echo "HTTP $code"
+          cat /tmp/sweep-body.json 2>/dev/null; echo
+          if [ "$code" = "403" ]; then
+            echo "Secret ditolak backend (403). Samakan SCHEDULER_SECRET di GitHub Actions secrets dengan env di Render." >&2
+            exit 1
+          fi
+          case "$code" in
+            2*) echo "Sweep berhasil." ;;
+            *) echo "Sweep gagal dengan HTTP $code." >&2; exit 1 ;;
+          esac
