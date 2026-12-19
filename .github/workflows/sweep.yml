@@ -3,7 +3,7 @@ name: Sweep hold kedaluwarsa
 # Render free tidak punya scheduler persisten, jadi sweep hold dipicu dari
 # GitHub Actions tiap 5 menit. Catatan jujur:
 # - Cron GitHub Actions bisa terlambat/dihilangkan saat beban tinggi
-#   (teramati: hanya ±2 run/hari yang benar-benar jalan).
+#   (teramati: hanya ±2-4 run/hari yang benar-benar jalan).
 # - Workflow terjadwal dinonaktifkan otomatis bila repo 60 hari tanpa
 #   aktivitas; buka tab Actions dan aktifkan lagi bila berhenti.
 # Keterlambatan tidak fatal: backend juga menyapu hold kedaluwarsa secara
@@ -14,11 +14,20 @@ name: Sweep hold kedaluwarsa
 # - SCHEDULER_SECRET: sama persis dengan env SCHEDULER_SECRET di Render
 # - ARENAKU_API_URL  : mis. https://arenaku-api.onrender.com
 #
-# Riwayat perbaikan 2026-12-17: run #10 gagal exit 22 karena curl kehabisan
-# retry saat backend bangun dari tidur (502 dari edge Render). Sekarang:
-# bangunkan dulu lewat /up dengan toleransi panjang, lalu POST sweep dengan
-# retry lebih sabar, dan cetak kode HTTP ke log agar kegagalan berikutnya
-# langsung terbaca penyebabnya.
+# Riwayat perbaikan:
+# - 2026-12-17: run #10 gagal exit 22 karena curl kehabisan retry saat
+#   backend bangun dari tidur. Ditambah langkah pemanasan /up + retry
+#   lebih sabar + cetak kode HTTP. Run manual #11 hijau.
+# - 2026-12-19 dini hari: run #18 (02.59 WIB) dan #19 (06.33 WIB) gagal
+#   lagi, keduanya ±4m37s — pola durasi yang cocok dengan kedua langkah
+#   menghabiskan seluruh retry menghadapi respons 5xx cepat beruntun
+#   (403 akan gagal <1 menit, timeout akan jauh lebih lama). Backend
+#   terbukti sehat pukul 09.06 WIB hari yang sama, jadi ini gangguan
+#   sesaat di sisi Render yang lebih lama dari kesabaran versi lama.
+#   Versi ini: pemanasan berupa loop eksplisit sampai /up benar-benar
+#   200 (maks ±12 menit, kode HTTP tiap percobaan tercetak), sweep
+#   dengan retry lebih banyak, dan timeout job diperpanjang. Total
+#   kesabaran menghadapi 5xx cepat ≈ 10 menit.
 
 on:
   schedule:
@@ -28,9 +37,9 @@ on:
 jobs:
   sweep:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
-      - name: Bangunkan backend (toleransi cold start)
+      - name: Bangunkan backend (tunggu /up 200)
         env:
           ARENAKU_API_URL: ${{ secrets.ARENAKU_API_URL }}
         run: |
@@ -38,11 +47,24 @@ jobs:
             echo "Secret ARENAKU_API_URL belum diisi." >&2
             exit 1
           fi
-          # /up tidak butuh secret. Retry panjang menahan cold start
-          # Render free yang kadang >60 detik dengan 502 sesaat.
-          curl -fsS --max-time 60 --retry 8 --retry-delay 20 --retry-all-errors \
-            "$ARENAKU_API_URL/up" || true
-          echo
+          # /up tidak butuh secret. Loop eksplisit: cetak kode HTTP tiap
+          # percobaan agar log menunjukkan persis berapa lama backend
+          # bangun dan kode apa yang dikembalikan edge Render.
+          code="000"
+          for i in $(seq 1 18); do
+            code=$(curl -sS --max-time 20 -o /tmp/up-body.txt -w "%{http_code}" \
+              "$ARENAKU_API_URL/up" 2>/tmp/up-err.txt) || code="000"
+            echo "Percobaan $i: HTTP $code"
+            if [ "$code" = "200" ]; then
+              echo "Backend bangun."
+              break
+            fi
+            sleep 20
+          done
+          if [ "$code" != "200" ]; then
+            echo "Backend belum menjawab 200 setelah 18 percobaan; tetap coba sweep." >&2
+            cat /tmp/up-err.txt 2>/dev/null; echo
+          fi
 
       - name: Panggil endpoint sweep
         env:
@@ -57,7 +79,8 @@ jobs:
           # 403 = secret tidak cocok, 5xx = backend/Render bermasalah.
           # --retry hanya untuk error jaringan/5xx (tanpa --retry-all-errors
           # agar 403 langsung gagal cepat dan jelas).
-          code=$(curl -sS --max-time 120 --retry 5 --retry-delay 20 \
+          code=$(curl -sS --max-time 30 --retry 10 --retry-delay 20 \
+            --retry-connrefused \
             -o /tmp/sweep-body.json -w "%{http_code}" \
             -X POST "$ARENAKU_API_URL/api/internal/sweep-expired" \
             -H "X-Scheduler-Secret: $SCHEDULER_SECRET" \
