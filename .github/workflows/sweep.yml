@@ -98,3 +98,12 @@ jobs:
           echo "Backend belum menjawab 2xx setelah $attempts percobaan (terakhir HTTP $code)."
           echo "Diagnostik /up:"
           curl -sS --max-time 25 -o /tmp/up-body.txt -w "HTTP %{http_code}\n" \
+            "$ARENAKU_API_URL/up" 2>&1 || true
+          head -c 300 /tmp/up-body.txt 2>/dev/null; echo
+          echo "::warning title=Sweep tertunda::Backend Render menjawab 5xx/000 selama ±17 menit (terakhir HTTP $code). Sweep oportunistik backend tetap menutup kebenaran jadwal. Periksa Render bila pola ini berlanjut lebih dari sehari."
+          {
+            echo "### Sweep tertunda (peringatan, bukan kegagalan)"
+            echo "Backend menjawab 5xx/000 selama $attempts percobaan (terakhir HTTP $code)."
+            echo "Sweep oportunistik backend tetap menutup kebenaran jadwal."
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 0
