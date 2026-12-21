@@ -1,47 +1,37 @@
-import { useEffect, useMemo, useState } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  ArrowDown, BadgeCheck, CalendarDays, Check, CheckCircle2, ClipboardList, Clock, Lock, LogOut,
-  MapPin, MessageCircle, RotateCcw, Search, Settings, ShieldCheck, Tags, Timer,
-  TriangleAlert, Users, Wallet, Wrench, XCircle,
+  ArrowDown, BadgeCheck, CalendarDays, Check, CheckCircle2, Clock,
+  MapPin, MessageCircle, RotateCcw, Search, ShieldCheck, Timer,
+  TriangleAlert, Wallet, XCircle,
 } from 'lucide-react'
 import { api, jam, rupiah, type PublicBooking, type ScheduleDay, type VenueInfo } from './api'
 import { heroImage } from './assets/hero'
-import { ballImage } from './assets/ball'
-import { CountUp, NumberField, PitchLines, Reveal, SectionLabel, hourPairError } from './ui'
-import TarifView from './admin/TarifView'
-import MemberView from './admin/MemberView'
-import SettingsView from './admin/SettingsView'
+import { BOOKING_STATUS_LABEL, STATUS_CLASS, STATUS_LABEL, formatTanggal } from './shared'
+import { CountUp, PitchLines, Reveal, SectionLabel } from './ui'
 
-const STATUS_LABEL: Record<string, string> = {
-  available: 'Kosong', booked: 'Terisi', hold: 'Menunggu DP',
-  member: 'Member rutin', maintenance: 'Maintenance', past: 'Lewat',
-}
-const STATUS_CLASS: Record<string, string> = {
-  available: 'border-ink bg-lime/25 text-pine hover:-translate-y-0.5 hover:bg-lime/50 hover:shadow-[3px_3px_0_#0B1512] cursor-pointer',
-  booked: 'border-clay/70 bg-clay/15 text-[#9C3312]',
-  hold: 'border-amber bg-amber/25 text-[#8A5A12]',
-  member: 'border-teal/70 bg-teal/15 text-teal',
-  maintenance: 'slot-maintenance border-ink/40 text-ink/60',
-  past: 'border-ink/20 bg-sand/50 text-ink/35',
-}
-const BOOKING_STATUS_LABEL: Record<string, string> = {
-  hold: 'Menunggu DP', confirmed: 'Terkonfirmasi', cancelled: 'Batal',
-  expired: 'Kedaluwarsa', completed: 'Selesai', no_show: 'Tidak hadir',
-}
-const BOOKING_STATUS_CLASS: Record<string, string> = {
-  hold: 'border-amber bg-amber/25 text-[#8A5A12]',
-  confirmed: 'border-moss bg-lime/30 text-pine',
-  cancelled: 'border-clay/70 bg-clay/15 text-[#9C3312]',
-  expired: 'border-ink/30 bg-sand text-ink/50',
-  completed: 'border-teal/70 bg-teal/15 text-teal',
-  no_show: 'border-clay/70 bg-clay/15 text-[#9C3312]',
+// Panel admin dimuat terpisah: pengunjung publik tidak mengunduh kode admin.
+const AdminView = lazy(() => import('./admin/AdminView'))
+
+// Kerangka hero tampil seketika dari fallback ini; angka venue menyusul
+// begitu data API tiba, tanpa menahan heading dan CTA.
+const FALLBACK_VENUE: VenueInfo = {
+  name: 'ArenaKu', address: null, whatsapp_admin: '',
+  dp_percent: 50, hold_minutes: 60, payment_instructions: '',
 }
 
-const tanggalFmt = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })
-function formatTanggal(date: string): string {
-  return tanggalFmt.format(new Date(`${date}T00:00:00`))
+/** Gambar bola dimuat malas: hanya dibutuhkan tiket sukses dan layar login. */
+function useBallImage(active: boolean): string | null {
+  const [src, setSrc] = useState<string | null>(null)
+  useEffect(() => {
+    if (!active || src) return
+    let cancelled = false
+    import('./assets/ball').then((m) => { if (!cancelled) setSrc(m.ballImage) })
+    return () => { cancelled = true }
+  }, [active, src])
+  return src
 }
+
 
 function ScheduleSkeleton() {
   return (
@@ -274,7 +264,7 @@ function CekBookingSection({ venue, prefill }: { venue: VenueInfo; prefill: { co
 
 function PublicView() {
   const queryClient = useQueryClient()
-  const venueQuery = useQuery({ queryKey: ['venue'], queryFn: api.venue })
+  const venueQuery = useQuery({ queryKey: ['venue'], queryFn: api.venue, staleTime: 5 * 60_000 })
   const [fieldId, setFieldId] = useState<number | null>(null)
   const activeFieldId = fieldId ?? venueQuery.data?.fields[0]?.id ?? null
   const scheduleQuery = useQuery({
@@ -325,32 +315,24 @@ function PublicView() {
     onError: (e: Error) => setError(e.message),
   })
 
-  if (venueQuery.isLoading) {
-    return (
-      <div className="mx-auto max-w-6xl px-4 py-10" aria-busy="true">
-        <div className="skeleton mb-8 h-64 rounded-lg" />
-        <ScheduleSkeleton />
-      </div>
-    )
+  // Hero dan kerangka halaman tampil seketika; data venue dan jadwal
+  // menyusul tanpa menahan heading, CTA, dan struktur halaman.
+  const venue = venueQuery.data?.venue ?? FALLBACK_VENUE
+  const fields = venueQuery.data?.fields ?? []
+  const venueReady = venueQuery.data !== undefined
+  const schedulePending = venueQuery.isPending || scheduleQuery.isPending
+  const [waking, setWaking] = useState(false)
+  const [wasPending, setWasPending] = useState(schedulePending)
+  if (schedulePending !== wasPending) {
+    setWasPending(schedulePending)
+    if (!schedulePending) setWaking(false)
   }
-  if (venueQuery.isError) {
-    return (
-      <div className="mx-auto max-w-6xl px-4 py-16">
-        <div className="ak-card mx-auto max-w-md p-6 text-center">
-          <TriangleAlert className="mx-auto mb-3 text-clay" size={36} />
-          <h2 className="font-display text-xl font-extrabold uppercase">Jadwal belum bisa dimuat</h2>
-          <p className="mt-2 text-sm text-ink/70">
-            Server booking sedang tidak terjangkau. Coba lagi sebentar lagi, atau hubungi admin venue lewat WhatsApp untuk cek jam kosong.
-          </p>
-          <button className="ak-btn ak-btn-lime mt-4" onClick={() => venueQuery.refetch()}>
-            <RotateCcw size={16} /> Coba lagi
-          </button>
-        </div>
-      </div>
-    )
-  }
-  const venue = venueQuery.data!.venue
-  const fields = venueQuery.data!.fields
+  useEffect(() => {
+    if (!schedulePending) return
+    const t = window.setTimeout(() => setWaking(true), 3000)
+    return () => window.clearTimeout(t)
+  }, [schedulePending])
+  const ballSrc = useBallImage(result !== null)
   const activeField = fields.find((f) => f.id === activeFieldId)
   const emptyToday = days[0]?.slots.filter((s) => s.status === 'available').length ?? 0
   const minPrice = Math.min(...fields.flatMap((f) => f.price_rules.map((r) => r.price_per_hour)))
@@ -360,8 +342,8 @@ function PublicView() {
   const marqueeItems = [
     { icon: MapPin, text: venue.address ?? 'Alamat venue menyusul' },
     { icon: Clock, text: openHour !== undefined ? `Buka setiap hari ${jam(openHour)}–${jam(closeHour ?? 23)} WIB` : 'Buka setiap hari' },
-    { icon: Wallet, text: `DP ${venue.dp_percent}% untuk mengunci slot` },
-    { icon: Timer, text: `Slot ditahan ${venue.hold_minutes} menit menunggu DP` },
+    { icon: Wallet, text: venueReady ? `DP ${venue.dp_percent}% untuk mengunci slot` : 'DP untuk mengunci slot' },
+    { icon: Timer, text: venueReady ? `Slot ditahan ${venue.hold_minutes} menit menunggu DP` : 'Slot ditahan menunggu DP' },
     { icon: MessageCircle, text: 'Konfirmasi cepat lewat WhatsApp admin' },
     { icon: CalendarDays, text: 'Jadwal 7 hari ke depan selalu diperbarui' },
   ]
@@ -370,7 +352,7 @@ function PublicView() {
     <>
       {/* ---------- HERO ---------- */}
       <section className="relative overflow-hidden bg-ink text-paper">
-        <img src={heroImage} alt="" className="absolute inset-0 h-full w-full object-cover" />
+        <img src={heroImage} alt="" width={1600} height={1066} fetchPriority="high" decoding="async" className="absolute inset-0 h-full w-full object-cover" />
         <div className="absolute inset-0 bg-gradient-to-r from-ink via-ink/85 to-ink/30" aria-hidden="true" />
         <PitchLines className="absolute inset-0 h-full w-full text-paper/15" />
         <div className="relative mx-auto max-w-6xl px-4 py-14 sm:py-20">
@@ -388,7 +370,7 @@ function PublicView() {
           <dl className="animate-rise mt-10 flex flex-wrap gap-x-10 gap-y-6" style={{ animationDelay: '240ms' }}>
             <div className="border-l-2 border-lime pl-3">
               <dd className="font-mono text-3xl font-bold text-lime sm:text-4xl">
-                <CountUp value={emptyToday} />
+                {days.length > 0 ? <CountUp value={emptyToday} /> : <span className="skeleton inline-block h-9 w-16 rounded-md align-middle" aria-hidden="true" />}
               </dd>
               <dt className="mt-1 text-[11px] font-bold tracking-[0.14em] text-paper/70 uppercase">
                 Slot kosong hari ini{activeField ? ` · ${activeField.name}` : ''}
@@ -396,13 +378,13 @@ function PublicView() {
             </div>
             <div className="border-l-2 border-lime pl-3">
               <dd className="font-mono text-3xl font-bold text-lime sm:text-4xl">
-                {Number.isFinite(minPrice) ? <CountUp value={minPrice} format={(n) => rupiah(n)} /> : '—'}
+                {!venueReady ? <span className="skeleton inline-block h-9 w-24 rounded-md align-middle" aria-hidden="true" /> : Number.isFinite(minPrice) ? <CountUp value={minPrice} format={(n) => rupiah(n)} /> : '—'}
               </dd>
               <dt className="mt-1 text-[11px] font-bold tracking-[0.14em] text-paper/70 uppercase">Tarif mulai dari / jam</dt>
             </div>
             <div className="border-l-2 border-lime pl-3">
               <dd className="font-mono text-3xl font-bold text-lime sm:text-4xl">
-                <CountUp value={venue.dp_percent} format={(n) => `${n}%`} />
+                {venueReady ? <CountUp value={venue.dp_percent} format={(n) => `${n}%`} /> : <span className="skeleton inline-block h-9 w-16 rounded-md align-middle" aria-hidden="true" />}
               </dd>
               <dt className="mt-1 text-[11px] font-bold tracking-[0.14em] text-paper/70 uppercase">DP untuk kunci slot</dt>
             </div>
@@ -438,6 +420,12 @@ function PublicView() {
 
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div className="inline-flex overflow-hidden rounded-md border-2 border-ink bg-cream" role="tablist" aria-label="Pilih lapangan">
+                {fields.length === 0 && (
+                  <>
+                    <span className="skeleton m-2 h-9 w-32 rounded-sm" aria-hidden="true" />
+                    <span className="skeleton m-2 h-9 w-32 rounded-sm" aria-hidden="true" />
+                  </>
+                )}
                 {fields.map((f) => (
                   <button
                     key={f.id}
@@ -469,8 +457,26 @@ function PublicView() {
               </span>
             </div>
 
-            {scheduleQuery.isLoading ? (
-              <ScheduleSkeleton />
+            {schedulePending ? (
+              <div aria-busy="true">
+                <ScheduleSkeleton />
+                {waking && (
+                  <p className="mt-2 flex items-center gap-2 font-mono text-xs text-ink/60" aria-live="polite">
+                    <Timer size={14} className="shrink-0" /> Server sedang bangun, jadwal dimuat sebentar lagi…
+                  </p>
+                )}
+              </div>
+            ) : venueQuery.isError ? (
+              <div className="ak-card mx-auto max-w-md p-6 text-center">
+                <TriangleAlert className="mx-auto mb-3 text-clay" size={36} />
+                <h2 className="font-display text-xl font-extrabold uppercase">Jadwal belum bisa dimuat</h2>
+                <p className="mt-2 text-sm text-ink/70">
+                  Server booking sedang tidak terjangkau. Coba lagi sebentar lagi, atau hubungi admin venue lewat WhatsApp untuk cek jam kosong.
+                </p>
+                <button className="ak-btn ak-btn-lime mt-4" onClick={() => venueQuery.refetch()}>
+                  <RotateCcw size={16} /> Coba lagi
+                </button>
+              </div>
             ) : scheduleQuery.isError ? (
               <div className="ak-alert-error flex flex-wrap items-center justify-between gap-3">
                 <span>Jadwal lapangan ini gagal dimuat.</span>
@@ -529,7 +535,7 @@ function PublicView() {
             <div className="p-5">
               {result ? (
                 <div className="animate-rise space-y-4">
-                  <img src={ballImage} alt="Bola futsal di lapangan" className="h-28 w-full rounded-md border-2 border-paper/30 object-cover" />
+                  {ballSrc && <img src={ballSrc} alt="Bola futsal di lapangan" width={1000} height={666} loading="lazy" decoding="async" className="h-28 w-full rounded-md border-2 border-paper/30 object-cover" />}
                   <p className="flex items-center gap-2 font-display text-lg font-extrabold tracking-wide text-lime uppercase">
                     <CheckCircle2 size={20} /> Booking tercatat
                   </p>
@@ -598,7 +604,7 @@ function PublicView() {
                     {createBooking.isPending ? 'Memproses…' : 'Booking Sekarang'}
                   </button>
                   <p className="text-center font-mono text-[11px] leading-relaxed text-paper/55">
-                    Setelah booking, slot ditahan {venue.hold_minutes} menit. Pelunasan bisa di venue sebelum main.
+                    Setelah booking, slot ditahan {venueReady ? `${venue.hold_minutes} menit` : 'selama menunggu DP'}. Pelunasan bisa di venue sebelum main.
                   </p>
                   <p className="text-center font-mono text-[11px] text-paper/55">
                     Sudah booking?{' '}
@@ -625,7 +631,9 @@ function PublicView() {
               {
                 no: '02',
                 title: 'Kunci dengan DP',
-                body: `Tekan Booking Sekarang, lalu transfer DP ${venue.dp_percent}% dan kirim buktinya lewat tombol WhatsApp. Slotmu ditahan ${venue.hold_minutes} menit selama menunggu DP; lewat dari itu slot dilepas lagi.`,
+                body: venueReady
+                  ? `Tekan Booking Sekarang, lalu transfer DP ${venue.dp_percent}% dan kirim buktinya lewat tombol WhatsApp. Slotmu ditahan ${venue.hold_minutes} menit selama menunggu DP; lewat dari itu slot dilepas lagi.`
+                  : 'Tekan Booking Sekarang, lalu transfer DP dan kirim buktinya lewat tombol WhatsApp. Slotmu ditahan selama menunggu DP; lewat dari batasnya slot dilepas lagi.',
               },
               {
                 no: '03',
@@ -656,265 +664,17 @@ function PublicView() {
   )
 }
 
-type AdminTab = 'booking' | 'tarif' | 'member' | 'pengaturan'
-
-function AdminView({ onLogout }: { onLogout: () => void }) {
-  const [adminTab, setAdminTab] = useState<AdminTab>('booking')
-  const queryClient = useQueryClient()
-  const bookingsQuery = useQuery({ queryKey: ['admin-bookings'], queryFn: () => api.adminBookings() })
-  const reportQuery = useQuery({ queryKey: ['report'], queryFn: () => api.report() })
-  const venueQuery = useQuery({ queryKey: ['venue'], queryFn: api.venue })
-  const [error, setError] = useState('')
-  const [blockForm, setBlockForm] = useState<{ field_id: number; date: string; start_hour: number | null; end_hour: number | null }>({ field_id: 0, date: '', start_hour: 8, end_hour: 10 })
-  const [manualForm, setManualForm] = useState<{ field_id: number; customer_name: string; customer_wa: string; date: string; start_hour: number | null; end_hour: number | null }>({ field_id: 0, customer_name: '', customer_wa: '', date: '', start_hour: 19, end_hour: 21 })
-
-  const invalidate = () => {
-    queryClient.invalidateQueries({ queryKey: ['admin-bookings'] })
-    queryClient.invalidateQueries({ queryKey: ['report'] })
-    queryClient.invalidateQueries({ queryKey: ['schedule'] })
-  }
-  const act = useMutation({
-    mutationFn: (fn: () => Promise<unknown>) => fn(),
-    onSuccess: () => { setError(''); invalidate() },
-    onError: (e: Error) => setError(e.message),
-  })
-  const report = reportQuery.data
-  const fields = venueQuery.data?.fields ?? []
-
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="flex items-center gap-2 font-display text-2xl font-extrabold tracking-wide uppercase">
-          <ShieldCheck size={24} className="text-moss" /> Panel Admin
-        </h2>
-        <button onClick={onLogout} className="ak-btn ak-btn-ghost ak-btn-sm">
-          <LogOut size={15} /> Keluar
-        </button>
-      </div>
-      <nav className="inline-flex flex-wrap overflow-hidden rounded-md border-2 border-ink bg-cream" aria-label="Menu admin">
-        {([
-          ['booking', 'Booking & Laporan', ClipboardList],
-          ['tarif', 'Kelola Tarif', Tags],
-          ['member', 'Kelola Member', Users],
-          ['pengaturan', 'Pengaturan Venue', Settings],
-        ] as const).map(([key, label, Icon]) => (
-          <button
-            key={key}
-            onClick={() => setAdminTab(key)}
-            aria-pressed={adminTab === key}
-            className={`flex items-center gap-1.5 px-4 py-2.5 font-display text-sm font-bold tracking-wide uppercase transition-colors ${adminTab === key ? 'bg-ink text-lime' : 'text-ink hover:bg-sand'}`}
-          >
-            <Icon size={15} /> {label}
-          </button>
-        ))}
-      </nav>
-
-      {adminTab === 'tarif' && <TarifView />}
-      {adminTab === 'member' && <MemberView />}
-      {adminTab === 'pengaturan' && <SettingsView />}
-
-      {adminTab === 'booking' && (<>
-      {error && <p className="ak-alert-error">{error}</p>}
-
-      {report && (
-        <section className="space-y-3">
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <Reveal>
-              <div className="ak-card h-full p-4">
-                <p className="ak-label">Pendapatan bulan ini</p>
-                <p className="mt-1.5 font-mono text-2xl font-bold"><CountUp value={report.revenue} format={(n) => rupiah(n)} /></p>
-              </div>
-            </Reveal>
-            <Reveal delay={70}>
-              <div className="ak-card h-full p-4">
-                <p className="ak-label">Booking aktif</p>
-                <p className="mt-1.5 font-mono text-2xl font-bold"><CountUp value={report.bookings_count} /></p>
-              </div>
-            </Reveal>
-            <Reveal delay={140}>
-              <div className="ak-card h-full p-4">
-                <p className="ak-label">Okupansi</p>
-                <p className="mt-1.5 font-mono text-2xl font-bold"><CountUp value={report.occupancy_percent} format={(n) => `${n}%`} /></p>
-                <p className="font-mono text-xs text-ink/55">{report.booked_hours}/{report.capacity_hours} jam terisi</p>
-              </div>
-            </Reveal>
-            <Reveal delay={210}>
-              <div className="ak-card h-full p-4">
-                <p className="ak-label">Tunggakan</p>
-                <p className="mt-1.5 font-mono text-2xl font-bold text-clay"><CountUp value={report.arrears_total} format={(n) => rupiah(n)} /></p>
-              </div>
-            </Reveal>
-          </div>
-          <Reveal delay={120}>
-            <div className="ak-card p-4">
-              <p className="ak-label">Jam terlaris</p>
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {report.peak_hours.length > 0 ? report.peak_hours.map((p) => (
-                  <span key={p.hour} className="rounded-sm border-[1.5px] border-ink bg-lime/30 px-2 py-1 font-mono text-xs font-bold">
-                    {jam(p.hour)} · {p.bookings}×
-                  </span>
-                )) : <span className="font-mono text-sm text-ink/50">Belum ada data booking.</span>}
-              </div>
-              {report.arrears.length > 0 && (
-                <ul className="mt-4 space-y-2 border-t border-dashed border-ink/30 pt-3">
-                  {report.arrears.map((a) => (
-                    <li key={a.code} className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                      <span className="font-mono text-xs">{a.code} · {a.customer} · {a.field} · {a.date}</span>
-                      <span className="flex items-center gap-2">
-                        <strong className="font-mono">{rupiah(a.outstanding_amount)}</strong>
-                        <a className="ak-btn ak-btn-lime ak-btn-sm" target="_blank" rel="noreferrer"
-                          href={`https://wa.me/${a.phone_wa}?text=${encodeURIComponent(`Halo ${a.customer}, mengingatkan sisa pembayaran booking ${a.code} sebesar ${rupiah(a.outstanding_amount)}. Terima kasih.`)}`}>
-                          <MessageCircle size={13} /> Tagih via WA
-                        </a>
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </Reveal>
-        </section>
-      )}
-
-      <Reveal>
-        <section className="ak-card p-4 sm:p-5">
-          <h3 className="mb-3 flex items-center gap-2 font-display text-lg font-extrabold tracking-wide uppercase"><ClipboardList size={19} className="text-moss" /> Daftar Booking</h3>
-          <div className="overflow-x-auto">
-            <table className="ak-table">
-              <thead><tr>
-                <th>Kode</th><th>Pemesan</th><th>Jadwal</th>
-                <th>Total / Terbayar</th><th>Status</th><th>Aksi</th>
-              </tr></thead>
-              <tbody>
-                {(bookingsQuery.data?.bookings ?? []).map((b) => (
-                  <tr key={b.id}>
-                    <td className="font-mono text-xs font-bold whitespace-nowrap">{b.code}</td>
-                    <td>{b.customer.name}<br /><span className="font-mono text-xs text-ink/55">{b.customer.phone_wa}</span></td>
-                    <td>{b.field.name}<br /><span className="font-mono text-xs">{b.date} {jam(b.start_hour)}–{jam(b.end_hour)}</span></td>
-                    <td className="font-mono text-xs">{rupiah(b.total_amount)}<br /><span className="text-ink/55">terbayar {rupiah(b.paid_amount)}</span></td>
-                    <td>
-                      <span className={`inline-block rounded-sm border-[1.5px] px-2 py-0.5 text-xs font-bold whitespace-nowrap ${BOOKING_STATUS_CLASS[b.status] ?? 'border-ink/30 bg-sand'}`}>
-                        {BOOKING_STATUS_LABEL[b.status] ?? b.status}
-                      </span>
-                    </td>
-                    <td>
-                      <div className="flex flex-wrap gap-1.5">
-                        {b.status === 'hold' && (
-                          <button className="ak-btn ak-btn-primary ak-btn-sm"
-                            onClick={() => act.mutate(() => api.confirmDp(b.id))}>Konfirmasi DP</button>
-                        )}
-                        {b.outstanding_amount > 0 && ['hold', 'confirmed'].includes(b.status) && (
-                          <button className="ak-btn ak-btn-teal ak-btn-sm"
-                            onClick={() => act.mutate(() => api.recordPayment(b.id, 'settlement', b.outstanding_amount))}>Lunasi</button>
-                        )}
-                        {!['cancelled', 'expired'].includes(b.status) && (
-                          <button className="ak-btn ak-btn-danger ak-btn-sm"
-                            onClick={() => act.mutate(() => api.cancelBooking(b.id))}>Batalkan</button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {(bookingsQuery.data?.bookings ?? []).length === 0 && (
-              <p className="py-4 text-sm text-ink/60">Belum ada booking tercatat.</p>
-            )}
-          </div>
-        </section>
-      </Reveal>
-
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Reveal>
-          <section className="ak-card h-full p-4 sm:p-5">
-            <h3 className="mb-3 flex items-center gap-2 font-display text-lg font-extrabold tracking-wide uppercase"><Wrench size={18} className="text-moss" /> Kunci Slot (Maintenance)</h3>
-            <div className="grid grid-cols-2 gap-2">
-              <label className="flex flex-col gap-1">
-                <span className="ak-label">Lapangan</span>
-                <select className="ak-input" value={blockForm.field_id || fields[0]?.id || 0}
-                  onChange={(e) => setBlockForm({ ...blockForm, field_id: Number(e.target.value) })}>
-                  {fields.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
-                </select>
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="ak-label">Tanggal</span>
-                <input type="date" className="ak-input" value={blockForm.date}
-                  onChange={(e) => setBlockForm({ ...blockForm, date: e.target.value })} />
-              </label>
-              <NumberField label="Jam mulai" value={blockForm.start_hour} onChange={(v) => setBlockForm({ ...blockForm, start_hour: v })} min={0} max={23} />
-              <NumberField label="Jam selesai" value={blockForm.end_hour} onChange={(v) => setBlockForm({ ...blockForm, end_hour: v })} min={1} max={24} />
-            </div>
-            <button className="ak-btn ak-btn-ink mt-3"
-              onClick={() => {
-                if (!blockForm.date) { setError('Tanggal kunci slot wajib diisi.'); return }
-                const pairError = hourPairError(blockForm.start_hour, blockForm.end_hour)
-                if (pairError) { setError(pairError); return }
-                setError('')
-                act.mutate(() => api.createBlock({ field_id: blockForm.field_id || fields[0]?.id || 0, date: blockForm.date, start_hour: blockForm.start_hour!, end_hour: blockForm.end_hour!, reason: 'maintenance' }))
-              }}>
-              <Lock size={14} /> Kunci Slot
-            </button>
-          </section>
-        </Reveal>
-
-        <Reveal delay={80}>
-          <section className="ak-card h-full p-4 sm:p-5">
-            <h3 className="mb-3 flex items-center gap-2 font-display text-lg font-extrabold tracking-wide uppercase"><CalendarDays size={18} className="text-moss" /> Booking Manual</h3>
-            <div className="grid grid-cols-2 gap-2">
-              <label className="flex flex-col gap-1">
-                <span className="ak-label">Lapangan</span>
-                <select className="ak-input" value={manualForm.field_id || fields[0]?.id || 0}
-                  onChange={(e) => setManualForm({ ...manualForm, field_id: Number(e.target.value) })}>
-                  {fields.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
-                </select>
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="ak-label">Tanggal</span>
-                <input type="date" className="ak-input" value={manualForm.date}
-                  onChange={(e) => setManualForm({ ...manualForm, date: e.target.value })} />
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="ak-label">Nama pemesan</span>
-                <input placeholder="cth. Rizky Pratama" className="ak-input" value={manualForm.customer_name}
-                  onChange={(e) => setManualForm({ ...manualForm, customer_name: e.target.value })} />
-              </label>
-              <label className="flex flex-col gap-1">
-                <span className="ak-label">WhatsApp</span>
-                <input placeholder="08…" className="ak-input" value={manualForm.customer_wa}
-                  onChange={(e) => setManualForm({ ...manualForm, customer_wa: e.target.value })} />
-              </label>
-              <NumberField label="Jam mulai" value={manualForm.start_hour} onChange={(v) => setManualForm({ ...manualForm, start_hour: v })} min={0} max={23} />
-              <NumberField label="Jam selesai" value={manualForm.end_hour} onChange={(v) => setManualForm({ ...manualForm, end_hour: v })} min={1} max={24} />
-            </div>
-            <button className="ak-btn ak-btn-primary mt-3"
-              onClick={() => {
-                if (!manualForm.customer_name.trim()) { setError('Nama pemesan wajib diisi.'); return }
-                if (!manualForm.customer_wa.trim()) { setError('Nomor WhatsApp pemesan wajib diisi.'); return }
-                if (!manualForm.date) { setError('Tanggal booking wajib diisi.'); return }
-                const pairError = hourPairError(manualForm.start_hour, manualForm.end_hour)
-                if (pairError) { setError(pairError); return }
-                setError('')
-                act.mutate(() => api.manualBooking({ ...manualForm, start_hour: manualForm.start_hour!, end_hour: manualForm.end_hour!, field_id: manualForm.field_id || fields[0]?.id || 0 }))
-              }}>
-              Tambah Booking
-            </button>
-          </section>
-        </Reveal>
-      </div>
-      </>)}
-    </div>
-  )
-}
-
 export default function App() {
   const [tab, setTab] = useState<'public' | 'admin'>('public')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [loginError, setLoginError] = useState('')
   const queryClient = useQueryClient()
-  const venueQuery = useQuery({ queryKey: ['venue'], queryFn: api.venue })
-  // Sesi admin hidup di cookie httpOnly; status login dicek ke server.
-  const meQuery = useQuery({ queryKey: ['me'], queryFn: api.me, retry: false })
+  const venueQuery = useQuery({ queryKey: ['venue'], queryFn: api.venue, staleTime: 5 * 60_000 })
+  // Sesi admin hidup di cookie httpOnly; status login hanya dicek saat
+  // tab admin dibuka, agar pengunjung publik tidak memicu request 401.
+  const meQuery = useQuery({ queryKey: ['me'], queryFn: api.me, retry: false, enabled: tab === 'admin' })
+  const loginBallSrc = useBallImage(tab === 'admin')
   const adminUser = meQuery.data?.user ?? null
 
   const login = useMutation({
@@ -978,7 +738,9 @@ export default function App() {
         {tab === 'admin' && (
           <div className="mx-auto max-w-6xl px-4 py-8">
             {adminUser ? (
-              <AdminView onLogout={() => logout.mutate()} />
+              <Suspense fallback={<p className="py-10 text-center font-mono text-sm text-ink/60">Memuat panel admin…</p>}>
+                <AdminView onLogout={() => logout.mutate()} />
+              </Suspense>
             ) : meQuery.isLoading ? (
               <p className="py-10 text-center font-mono text-sm text-ink/60">Memeriksa sesi…</p>
             ) : (
@@ -987,7 +749,7 @@ export default function App() {
                 onSubmit={(e) => { e.preventDefault(); login.mutate() }}
               >
                 <div className="relative hidden min-h-72 md:block">
-                  <img src={ballImage} alt="" className="absolute inset-0 h-full w-full object-cover" />
+                  {loginBallSrc && <img src={loginBallSrc} alt="" width={1000} height={666} loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover" />}
                   <div className="absolute inset-0 bg-ink/45" aria-hidden="true" />
                   <PitchLines className="absolute inset-0 h-full w-full text-paper/25" />
                   <div className="absolute bottom-5 left-5 text-paper">
