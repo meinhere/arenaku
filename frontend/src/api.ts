@@ -123,6 +123,21 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 }
 
 export interface ScheduleResponse { field: { id: number; name: string }; days: ScheduleDay[] }
+
+/**
+ * Retry sabar untuk query publik pertama: backend Render free tidur setelah
+ * ±15 menit dan bangun dalam 25–60 detik, kadang dengan 502 cepat di
+ * tengah jalan. Retry bawaan (3x, ±7 detik) menyerah sebelum server bangun
+ * dan pengunjung pertama melihat kartu error (teramati live 2026-12-21).
+ * Di sini kegagalan sementara (jaringan putus atau 5xx) dicoba ulang sampai
+ * ±1 menit; error 4xx tidak diulang karena mengulang tidak mengubahnya.
+ */
+export function retrySabar(failureCount: number, error: unknown): boolean {
+  const status = (error as { status?: number } | null)?.status
+  const sementara = status === undefined || status >= 500
+  return sementara && failureCount < 12
+}
+export const jedaRetrySabar = (attempt: number) => Math.min(1000 * 2 ** attempt, 5000)
 /** Muatan awal halaman publik: venue, lapangan, dan jadwal lapangan pertama dalam satu request. */
 export interface BootstrapResponse { venue: VenueInfo; fields: FieldInfo[]; schedule: ScheduleResponse | null }
 

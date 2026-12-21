@@ -5,7 +5,7 @@ import {
   MapPin, MessageCircle, RotateCcw, Search, ShieldCheck, Timer,
   TriangleAlert, Wallet, XCircle,
 } from 'lucide-react'
-import { api, jam, rupiah, type PublicBooking, type ScheduleDay, type VenueInfo } from './api'
+import { api, jam, jedaRetrySabar, retrySabar, rupiah, type PublicBooking, type ScheduleDay, type VenueInfo } from './api'
 import { heroImage } from './assets/hero'
 import { BOOKING_STATUS_LABEL, STATUS_CLASS, STATUS_LABEL, formatTanggal } from './shared'
 import { CountUp, PitchLines, Reveal, SectionLabel } from './ui'
@@ -266,13 +266,15 @@ function PublicView() {
   const queryClient = useQueryClient()
   // Satu request bootstrap membawa venue, lapangan, dan jadwal lapangan
   // pertama. Request /schedule terpisah hanya untuk ganti lapangan.
-  const bootstrapQuery = useQuery({ queryKey: ['bootstrap'], queryFn: api.bootstrap })
+  const bootstrapQuery = useQuery({ queryKey: ['bootstrap'], queryFn: api.bootstrap, retry: retrySabar, retryDelay: jedaRetrySabar })
   const [fieldId, setFieldId] = useState<number | null>(null)
   const activeFieldId = fieldId ?? bootstrapQuery.data?.fields[0]?.id ?? null
   const scheduleQuery = useQuery({
     queryKey: ['schedule', activeFieldId],
     queryFn: () => api.schedule(activeFieldId!),
     enabled: fieldId !== null && activeFieldId !== null,
+    retry: retrySabar,
+    retryDelay: jedaRetrySabar,
   })
   const [selected, setSelected] = useState<{ date: string; hours: number[] }>({ date: '', hours: [] })
   const [name, setName] = useState('')
@@ -675,7 +677,7 @@ export default function App() {
   const [password, setPassword] = useState('')
   const [loginError, setLoginError] = useState('')
   const queryClient = useQueryClient()
-  const bootstrapQuery = useQuery({ queryKey: ['bootstrap'], queryFn: api.bootstrap })
+  const bootstrapQuery = useQuery({ queryKey: ['bootstrap'], queryFn: api.bootstrap, retry: retrySabar, retryDelay: jedaRetrySabar })
   // Sesi admin hidup di cookie httpOnly; status login hanya dicek saat
   // tab admin dibuka, agar pengunjung publik tidak memicu request 401.
   const meQuery = useQuery({ queryKey: ['me'], queryFn: api.me, retry: false, enabled: tab === 'admin' })
