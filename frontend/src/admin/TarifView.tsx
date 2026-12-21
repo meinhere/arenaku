@@ -42,7 +42,7 @@ export default function TarifView() {
 
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: ['admin-fields'] })
-    queryClient.invalidateQueries({ queryKey: ['venue'] })
+    queryClient.invalidateQueries({ queryKey: ['bootstrap'] })
     queryClient.invalidateQueries({ queryKey: ['schedule'] })
   }
 

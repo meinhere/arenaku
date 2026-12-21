@@ -18,7 +18,7 @@ export default function AdminView({ onLogout }: { onLogout: () => void }) {
   const queryClient = useQueryClient()
   const bookingsQuery = useQuery({ queryKey: ['admin-bookings'], queryFn: () => api.adminBookings() })
   const reportQuery = useQuery({ queryKey: ['report'], queryFn: () => api.report() })
-  const venueQuery = useQuery({ queryKey: ['venue'], queryFn: api.venue })
+  const bootstrapQuery = useQuery({ queryKey: ['bootstrap'], queryFn: api.bootstrap })
   const [error, setError] = useState('')
   const [blockForm, setBlockForm] = useState<{ field_id: number; date: string; start_hour: number | null; end_hour: number | null }>({ field_id: 0, date: '', start_hour: 8, end_hour: 10 })
   const [manualForm, setManualForm] = useState<{ field_id: number; customer_name: string; customer_wa: string; date: string; start_hour: number | null; end_hour: number | null }>({ field_id: 0, customer_name: '', customer_wa: '', date: '', start_hour: 19, end_hour: 21 })
@@ -27,6 +27,7 @@ export default function AdminView({ onLogout }: { onLogout: () => void }) {
     queryClient.invalidateQueries({ queryKey: ['admin-bookings'] })
     queryClient.invalidateQueries({ queryKey: ['report'] })
     queryClient.invalidateQueries({ queryKey: ['schedule'] })
+    queryClient.invalidateQueries({ queryKey: ['bootstrap'] })
   }
   const act = useMutation({
     mutationFn: (fn: () => Promise<unknown>) => fn(),
@@ -34,7 +35,7 @@ export default function AdminView({ onLogout }: { onLogout: () => void }) {
     onError: (e: Error) => setError(e.message),
   })
   const report = reportQuery.data
-  const fields = venueQuery.data?.fields ?? []
+  const fields = bootstrapQuery.data?.fields ?? []
 
   return (
     <div className="space-y-6">

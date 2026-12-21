@@ -122,10 +122,14 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   return body as T
 }
 
+export interface ScheduleResponse { field: { id: number; name: string }; days: ScheduleDay[] }
+/** Muatan awal halaman publik: venue, lapangan, dan jadwal lapangan pertama dalam satu request. */
+export interface BootstrapResponse { venue: VenueInfo; fields: FieldInfo[]; schedule: ScheduleResponse | null }
+
 export const api = {
-  venue: () => request<{ venue: VenueInfo; fields: FieldInfo[] }>('/venue'),
+  bootstrap: () => request<BootstrapResponse>('/bootstrap'),
   schedule: (fieldId: number) =>
-    request<{ field: { id: number; name: string }; days: ScheduleDay[] }>(`/schedule?field_id=${fieldId}&days=7`),
+    request<ScheduleResponse>(`/schedule?field_id=${fieldId}&days=7`),
   createBooking: (payload: { field_id: number; customer_name: string; customer_wa: string; date: string; start_hour: number; end_hour: number }) =>
     request<{ booking: PublicBooking; whatsapp_url: string }>('/bookings', { method: 'POST', body: JSON.stringify(payload) }),
   lookupBooking: (code: string) =>

@@ -264,13 +264,15 @@ function CekBookingSection({ venue, prefill }: { venue: VenueInfo; prefill: { co
 
 function PublicView() {
   const queryClient = useQueryClient()
-  const venueQuery = useQuery({ queryKey: ['venue'], queryFn: api.venue, staleTime: 5 * 60_000 })
+  // Satu request bootstrap membawa venue, lapangan, dan jadwal lapangan
+  // pertama. Request /schedule terpisah hanya untuk ganti lapangan.
+  const bootstrapQuery = useQuery({ queryKey: ['bootstrap'], queryFn: api.bootstrap })
   const [fieldId, setFieldId] = useState<number | null>(null)
-  const activeFieldId = fieldId ?? venueQuery.data?.fields[0]?.id ?? null
+  const activeFieldId = fieldId ?? bootstrapQuery.data?.fields[0]?.id ?? null
   const scheduleQuery = useQuery({
     queryKey: ['schedule', activeFieldId],
     queryFn: () => api.schedule(activeFieldId!),
-    enabled: activeFieldId !== null,
+    enabled: fieldId !== null && activeFieldId !== null,
   })
   const [selected, setSelected] = useState<{ date: string; hours: number[] }>({ date: '', hours: [] })
   const [name, setName] = useState('')
@@ -284,13 +286,15 @@ function PublicView() {
     document.getElementById('cek-booking')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
 
-  const days: ScheduleDay[] = scheduleQuery.data?.days ?? []
+  const days: ScheduleDay[] = fieldId === null
+    ? (bootstrapQuery.data?.schedule?.days ?? [])
+    : (scheduleQuery.data?.days ?? [])
   const selectedDay = days.find((d) => d.date === selected.date)
   const total = useMemo(() => {
     if (!selectedDay) return 0
     return selected.hours.reduce((sum, h) => sum + (selectedDay.slots.find((s) => s.hour === h)?.price ?? 0), 0)
   }, [selected, selectedDay])
-  const dp = venueQuery.data ? Math.min(total, Math.ceil((total * venueQuery.data.venue.dp_percent) / 100)) : 0
+  const dp = bootstrapQuery.data ? Math.min(total, Math.ceil((total * bootstrapQuery.data.venue.dp_percent) / 100)) : 0
 
   function toggleHour(date: string, hour: number) {
     setResult(null); setError('')
@@ -311,16 +315,17 @@ function PublicView() {
     onSuccess: (data) => {
       setResult(data); setSelected({ date: '', hours: [] })
       queryClient.invalidateQueries({ queryKey: ['schedule'] })
+      queryClient.invalidateQueries({ queryKey: ['bootstrap'] })
     },
     onError: (e: Error) => setError(e.message),
   })
 
   // Hero dan kerangka halaman tampil seketika; data venue dan jadwal
   // menyusul tanpa menahan heading, CTA, dan struktur halaman.
-  const venue = venueQuery.data?.venue ?? FALLBACK_VENUE
-  const fields = venueQuery.data?.fields ?? []
-  const venueReady = venueQuery.data !== undefined
-  const schedulePending = venueQuery.isPending || scheduleQuery.isPending
+  const venue = bootstrapQuery.data?.venue ?? FALLBACK_VENUE
+  const fields = bootstrapQuery.data?.fields ?? []
+  const venueReady = bootstrapQuery.data !== undefined
+  const schedulePending = bootstrapQuery.isPending || (fieldId !== null && scheduleQuery.isPending)
   const [waking, setWaking] = useState(false)
   const [wasPending, setWasPending] = useState(schedulePending)
   if (schedulePending !== wasPending) {
@@ -466,14 +471,14 @@ function PublicView() {
                   </p>
                 )}
               </div>
-            ) : venueQuery.isError ? (
+            ) : bootstrapQuery.isError ? (
               <div className="ak-card mx-auto max-w-md p-6 text-center">
                 <TriangleAlert className="mx-auto mb-3 text-clay" size={36} />
                 <h2 className="font-display text-xl font-extrabold uppercase">Jadwal belum bisa dimuat</h2>
                 <p className="mt-2 text-sm text-ink/70">
                   Server booking sedang tidak terjangkau. Coba lagi sebentar lagi, atau hubungi admin venue lewat WhatsApp untuk cek jam kosong.
                 </p>
-                <button className="ak-btn ak-btn-lime mt-4" onClick={() => venueQuery.refetch()}>
+                <button className="ak-btn ak-btn-lime mt-4" onClick={() => bootstrapQuery.refetch()}>
                   <RotateCcw size={16} /> Coba lagi
                 </button>
               </div>
@@ -670,7 +675,7 @@ export default function App() {
   const [password, setPassword] = useState('')
   const [loginError, setLoginError] = useState('')
   const queryClient = useQueryClient()
-  const venueQuery = useQuery({ queryKey: ['venue'], queryFn: api.venue, staleTime: 5 * 60_000 })
+  const bootstrapQuery = useQuery({ queryKey: ['bootstrap'], queryFn: api.bootstrap })
   // Sesi admin hidup di cookie httpOnly; status login hanya dicek saat
   // tab admin dibuka, agar pengunjung publik tidak memicu request 401.
   const meQuery = useQuery({ queryKey: ['me'], queryFn: api.me, retry: false, enabled: tab === 'admin' })
@@ -687,8 +692,8 @@ export default function App() {
     onSettled: () => { queryClient.clear() },
   })
 
-  const venueName = venueQuery.data?.venue.name ?? 'ArenaKu'
-  const waDigits = (venueQuery.data?.venue.whatsapp_admin ?? '').replace(/\D/g, '')
+  const venueName = bootstrapQuery.data?.venue.name ?? 'ArenaKu'
+  const waDigits = (bootstrapQuery.data?.venue.whatsapp_admin ?? '').replace(/\D/g, '')
 
   return (
     <div className="grain min-h-screen font-sans text-ink">
@@ -784,9 +789,9 @@ export default function App() {
         <div className="mx-auto flex max-w-6xl flex-wrap items-start justify-between gap-6 px-4 py-8">
           <div>
             <p className="font-display text-xl font-black tracking-wide uppercase">{venueName}</p>
-            {venueQuery.data?.venue.address && (
+            {bootstrapQuery.data?.venue.address && (
               <p className="mt-1.5 flex items-center gap-1.5 text-sm text-paper/70">
-                <MapPin size={14} className="text-lime" /> {venueQuery.data.venue.address}
+                <MapPin size={14} className="text-lime" /> {bootstrapQuery.data.venue.address}
               </p>
             )}
             <p className="mt-1 font-mono text-xs text-paper/50">Jadwal real-time · DP via WhatsApp · Member rutin terkunci otomatis</p>

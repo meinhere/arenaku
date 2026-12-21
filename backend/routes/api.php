@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\AdminBookingController;
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\BootstrapController;
 use App\Http\Controllers\Api\BookingController;
 use App\Http\Controllers\Api\FieldController;
 use App\Http\Controllers\Api\InternalSweepController;
@@ -15,6 +16,7 @@ use App\Http\Controllers\Api\VenueController;
 use Illuminate\Support\Facades\Route;
 
 // ---- Publik ----
+Route::get('/bootstrap', [BootstrapController::class, 'index']);
 Route::get('/venue', [VenueController::class, 'show']);
 Route::get('/schedule', [ScheduleController::class, 'index']);
 Route::middleware('throttle:booking-create')->post('/bookings', [BookingController::class, 'store']);

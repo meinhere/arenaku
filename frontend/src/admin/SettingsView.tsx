@@ -31,7 +31,7 @@ export default function SettingsView() {
       setDpPercent(data.settings.dp_percent)
       setHoldMinutes(data.settings.hold_minutes)
       queryClient.invalidateQueries({ queryKey: ['settings'] })
-      queryClient.invalidateQueries({ queryKey: ['venue'] })
+      queryClient.invalidateQueries({ queryKey: ['bootstrap'] })
       queryClient.invalidateQueries({ queryKey: ['schedule'] })
     },
     onError: (e: Error) => { setSaved(false); setError(e.message) },

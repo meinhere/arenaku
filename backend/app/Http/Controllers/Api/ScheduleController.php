@@ -1,5 +1,6 @@
 <?php
 namespace App\Http\Controllers\Api;
+use App\Http\Controllers\Api\Concerns\PublicCacheHeaders;
 use App\Http\Controllers\Controller;
 use App\Models\Field;
 use App\Services\ScheduleService;
@@ -8,6 +9,8 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 class ScheduleController extends Controller
 {
+    use PublicCacheHeaders;
+
     public function index(Request $request, ScheduleService $schedule): JsonResponse
     {
         $data = $request->validate([
@@ -24,18 +27,8 @@ class ScheduleController extends Controller
             'days' => $schedule->build($field, $start, $data['days'] ?? 7),
         ];
 
-        // Jadwal bersifat publik: izinkan cache browser/CDN singkat dan
-        // revalidasi murah lewat ETag. Isi berubah → ETag berubah → 200 baru;
-        // isi sama → 304 tanpa body.
-        $etag = '"'.md5(json_encode($payload)).'"';
-        if ($request->header('If-None-Match') === $etag) {
-            return response()->json(null, 304)
-                ->header('ETag', $etag)
-                ->header('Cache-Control', 'public, max-age=30, stale-while-revalidate=30');
-        }
-
-        return response()->json($payload)
-            ->header('ETag', $etag)
-            ->header('Cache-Control', 'public, max-age=30, stale-while-revalidate=30');
+        // Jadwal bersifat publik: cache singkat dan revalidasi ETag
+        // (lihat trait PublicCacheHeaders).
+        return $this->cachedJson($request, $payload);
     }
 }
